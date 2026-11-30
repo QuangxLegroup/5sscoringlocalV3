@@ -13,16 +13,23 @@ test("Safety Month Filter in mobile-prototype.js", async (t) => {
     assert.ok(fileContent.includes("function monthKeyForSafetyRecord(item, context)"), "Must define monthKeyForSafetyRecord helper");
   });
 
-  await t.test("renders #mobileSafetyMonthFilter dropdown in .history-heading-filter", () => {
+  await t.test("renders detailed Year, Month, Zone, Status dropdowns and own-zone checkbox in .history-heading-filter", () => {
+    assert.ok(fileContent.includes('id="mobileSafetyYearFilter"'), "Must render mobileSafetyYearFilter select");
     assert.ok(fileContent.includes('id="mobileSafetyMonthFilter"'), "Must render mobileSafetyMonthFilter select");
+    assert.ok(fileContent.includes('id="mobileSafetyZoneFilter"'), "Must render mobileSafetyZoneFilter select");
+    assert.ok(fileContent.includes('id="mobileSafetyStatusFilter"'), "Must render mobileSafetyStatusFilter select");
     assert.ok(fileContent.includes('class="history-heading-filter"'), "Must be inside history-heading-filter");
     assert.ok(fileContent.includes('class="history-period-filter"'), "Must be wrapped with history-period-filter");
+    assert.ok(fileContent.includes("Chỉ hiển thị zone của mình"), "Must display own-zone checkbox label");
   });
 
-  await t.test("wireSafetyHistory binds change listener to #mobileSafetyMonthFilter", () => {
+  await t.test("wireSafetyHistory binds change listeners to Year, Month, Zone, Status and own-zone filters", () => {
+    assert.ok(fileContent.includes('screen.querySelector("#mobileSafetyYearFilter")'), "Must query mobileSafetyYearFilter");
     assert.ok(fileContent.includes('screen.querySelector("#mobileSafetyMonthFilter")'), "Must query mobileSafetyMonthFilter");
-    assert.ok(fileContent.includes('currentSafetyMonthKey = event.target.value'), "Must update currentSafetyMonthKey on change");
-    assert.ok(fileContent.includes('renderSafetyHistory(screen, context, "", dateStr)'), "Must re-render safety history on month change");
+    assert.ok(fileContent.includes('screen.querySelector("#mobileSafetyZoneFilter")'), "Must query mobileSafetyZoneFilter");
+    assert.ok(fileContent.includes('screen.querySelector("#mobileSafetyStatusFilter")'), "Must query mobileSafetyStatusFilter");
+    assert.ok(fileContent.includes("currentSafetyMonthKey ="), "Must update currentSafetyMonthKey on change");
+    assert.ok(fileContent.includes('renderSafetyHistory(screen, context, "", dateStr)'), "Must re-render safety history on filter change");
   });
 
   await t.test("renderSafetyHistory filters records by currentSafetyMonthKey and updates count", () => {

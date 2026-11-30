@@ -497,7 +497,7 @@
     let view = views.get(host);
     const firstMount = !view || view.userId !== ctx.currentUser?.id;
     if (firstMount) {
-      view = { userId: ctx.currentUser?.id, periodId: ctx.getActivePeriodId(ctx.FIVE_S_PERIOD_TYPE), selectedId: "", draft: null, busy: false, assignedZonesOnly: false };
+      view = { userId: ctx.currentUser?.id, periodId: ctx.getActivePeriodId(ctx.FIVE_S_PERIOD_TYPE), selectedId: "", draft: null, busy: false, assignedZonesOnly: false, mobileZoneFilter: "", mobileStatusFilter: "all" };
       views.set(host, view);
     }
     view.ctx = ctx;
@@ -1028,57 +1028,170 @@
     if (view.activeFindingMonthKey !== activeMonthKey) {
       view.activeFindingMonthKey = activeMonthKey;
       view.findingMonthKey = activeMonthKey;
+      view.mobileFindingYear = 0;
+      view.mobileFindingMonth = 0;
     }
     const allRecords = sheets(ctx);
-    const monthOptions = new Map();
-    allPeriods.forEach((period) => {
-      const key = monthKeyFromPeriod(period);
-      if (key) monthOptions.set(key, key);
-    });
-    allRecords.forEach((record) => {
-      const key = monthKeyForFinding(record, allPeriods);
-      if (key) monthOptions.set(key, key);
-    });
-    const sortedMonthKeys = [...monthOptions.keys()].sort((left, right) => right.localeCompare(left));
-    if (!sortedMonthKeys.includes(view.findingMonthKey)) {
-      view.findingMonthKey = sortedMonthKeys.includes(activeMonthKey) ? activeMonthKey : sortedMonthKeys[0] || "";
+    const availableMonthKeys = [...new Set(allRecords
+      .filter((record) => (record.rows || []).some(rowHasContent))
+      .map((record) => monthKeyForFinding(record, allPeriods))
+      .filter(Boolean))].sort((left, right) => right.localeCompare(left));
+    const availableYears = [...new Set(availableMonthKeys.map((key) => Number(key.slice(0, 4))))]
+      .filter((year) => Number.isInteger(year) && year > 0)
+      .sort((left, right) => right - left);
+    let selectedYear = Number(view.mobileFindingYear) || 0;
+    if (!availableYears.includes(selectedYear)) {
+      const keyYear = Number(String(view.findingMonthKey || "").slice(0, 4)) || 0;
+      selectedYear = availableYears.includes(keyYear) ? keyYear : (availableYears[0] || 0);
     }
-    const monthOptionsHtml = sortedMonthKeys.map((key) => {
-      const [year, month] = key.split("-");
-      return `<option value="${esc(key)}" ${key === view.findingMonthKey ? "selected" : ""}>Tháng ${Number(month)}/${year}</option>`;
-    }).join("");
+    const availableMonths = selectedYear
+      ? [...new Set(availableMonthKeys
+          .filter((key) => Number(key.slice(0, 4)) === selectedYear)
+          .map((key) => Number(key.slice(5, 7))))]
+          .filter((month) => Number.isInteger(month) && month >= 1 && month <= 12)
+          .sort((left, right) => right - left)
+      : [];
+    let selectedMonth = Number(view.mobileFindingMonth) || 0;
+    if (!availableMonths.includes(selectedMonth)) {
+      const keyYear = Number(String(view.findingMonthKey || "").slice(0, 4)) || 0;
+      const keyMonth = Number(String(view.findingMonthKey || "").slice(5, 7)) || 0;
+      selectedMonth = (keyYear === selectedYear && availableMonths.includes(keyMonth))
+        ? keyMonth
+        : (availableMonths[0] || 0);
+    }
+    view.mobileFindingYear = selectedYear;
+    view.mobileFindingMonth = selectedMonth;
+    view.findingMonthKey = selectedYear && selectedMonth
+      ? `${selectedYear}-${String(selectedMonth).padStart(2, "0")}`
+      : "";
+    const yearOptionsHtml = availableYears.map((year) => (
+      `<option value="${esc(String(year))}" ${year === selectedYear ? "selected" : ""}>${esc(String(year))}</option>`
+    )).join("");
+    const monthOptionsHtml = availableMonths.map((month) => (
+      `<option value="${esc(String(month))}" ${month === selectedMonth ? "selected" : ""}>Tháng ${esc(String(month))}</option>`
+    )).join("");
     const periods = allPeriods.filter((period) => ctx.isAdminAccount(ctx.currentUser) || (!period.archived && period.id === activePeriodId));
     if (!periods.some((period) => period.id === view.periodId)) view.periodId = periods[0]?.id || "";
     const periodId = view.periodId;
     const records = allRecords.filter((record) => resolvePeriodId(record, allPeriods) === periodId);
-    const allMonthRecords = allRecords
-      .filter((record) => monthKeyForFinding(record, allPeriods) === view.findingMonthKey)
-      .sort(compareFindingsNewestFirst);
-    const assignedZonesOnly = Boolean(view.assignedZonesOnly);
-    const isInAssignedZone = (record) => {
-      if (typeof ctx?.getAllowedAreaIds !== "function") return true;
-      const recordPeriodId = resolvePeriodId(record, allPeriods);
-      const allowedAreaIds = ctx.getAllowedAreaIds(ctx.currentUser, recordPeriodId);
-      if (!allowedAreaIds || typeof allowedAreaIds.has !== "function") return true;
-      const recordAreas = sortedAreas(ctx, recordPeriodId);
-      const areaId = resolveAreaId(record, recordAreas) || record.areaId;
-      return Boolean(areaId && allowedAreaIds.has(areaId));
+    const allMonthRecords = view.findingMonthKey
+      ? allRecords
+          .filter((record) => monthKeyForFinding(record, allPeriods) === view.findingMonthKey)
+          .sort(compareFindingsNewestFirst)
+      : [];
+    const areas = sortedAreas(ctx, periodId);
+    const areasByPeriod = new Map([[periodId, areas]]);
+    const getRecordAreas = (targetPeriodId) => {
+      if (!areasByPeriod.has(targetPeriodId)) {
+        areasByPeriod.set(targetPeriodId, sortedAreas(ctx, targetPeriodId));
+      }
+      return areasByPeriod.get(targetPeriodId);
     };
-    const visibleMonthRecords = assignedZonesOnly
-      ? allMonthRecords.filter(isInAssignedZone)
-      : allMonthRecords;
+    const resolveFindingZoneInfo = (record) => {
+      const recordPeriodId = resolvePeriodId(record, allPeriods);
+      const recordAreas = getRecordAreas(recordPeriodId);
+      const areaId = resolveAreaId(record, recordAreas) || resolveAreaId(record, areas) || record.areaId || "";
+      const area = recordAreas.find((item) => item.id === areaId)
+        || areas.find((item) => item.id === areaId)
+        || null;
+      const rawCode = String(area?.code || String(record?.area || "").replace(/^zone\s*/i, "").split(/[·-]/)[0]).trim();
+      const normCode = rawCode.toLocaleLowerCase("vi");
+      if (normCode) {
+        return { area, areaId: area?.id || areaId, code: rawCode, key: `code:${normCode}`, label: `Zone ${rawCode}` };
+      }
+      if (areaId) {
+        return { area, areaId, code: "", key: `id:${areaId}`, label: shortZoneLabel(record.area) || "Chưa chọn Zone" };
+      }
+      const label = shortZoneLabel(record.area) || "Chưa chọn Zone";
+      return { area: null, areaId: "", code: "", key: `legacy:${label.toLocaleLowerCase("vi")}`, label };
+    };
+    const filterZoneMap = new Map();
+    const addFilterZoneArea = (area) => {
+      const code = String(area?.code || "").trim();
+      if (!code) return;
+      const key = `code:${code.toLocaleLowerCase("vi")}`;
+      if (!filterZoneMap.has(key)) {
+        filterZoneMap.set(key, { key, code, label: `Zone ${code}` });
+      }
+    };
+    areas.forEach(addFilterZoneArea);
+    allMonthRecords.forEach((record) => {
+      const recordPeriodId = resolvePeriodId(record, allPeriods);
+      getRecordAreas(recordPeriodId).forEach(addFilterZoneArea);
+      const zoneInfo = resolveFindingZoneInfo(record);
+      if (zoneInfo.key && !filterZoneMap.has(zoneInfo.key)) {
+        filterZoneMap.set(zoneInfo.key, { key: zoneInfo.key, code: zoneInfo.code, label: zoneInfo.label });
+      }
+    });
+    const sortedFilterZones = [...filterZoneMap.values()].sort((left, right) => {
+      if (typeof ctx?.compareZoneCodesByOrder === "function") {
+        return ctx.compareZoneCodesByOrder({ code: left.code || left.label }, { code: right.code || right.label });
+      }
+      if (typeof window !== "undefined" && typeof window.CustomDropdown?.compareZoneCodesByOrder === "function") {
+        return window.CustomDropdown.compareZoneCodesByOrder(left.label, right.label);
+      }
+      return String(left.code || left.label).localeCompare(String(right.code || right.label), "vi", { numeric: true });
+    });
+    if (view.mobileZoneFilter && !filterZoneMap.has(view.mobileZoneFilter)) {
+      view.mobileZoneFilter = "";
+    }
+    const mobileStatusFilter = ["resolved", "unresolved"].includes(view.mobileStatusFilter) ? view.mobileStatusFilter : "all";
+    view.mobileStatusFilter = mobileStatusFilter;
+    const rowMatchesMobileStatus = (row) => mobileStatusFilter === "all"
+      || (mobileStatusFilter === "resolved" ? isFindingResolved(row) : !isFindingResolved(row));
+    const zoneFilterOptionsHtml = '<option value="">Tất cả Zone</option>' + sortedFilterZones.map((option) => (
+      `<option value="${esc(option.key)}" ${option.key === view.mobileZoneFilter ? "selected" : ""}>${esc(option.label)}</option>`
+    )).join("");
+    const statusFilterOptionsHtml = [
+      ["all", "Tất cả trạng thái"],
+      ["unresolved", "Chưa xử lý"],
+      ["resolved", "Đã xử lý"],
+    ].map(([value, label]) => (
+      `<option value="${esc(value)}" ${value === mobileStatusFilter ? "selected" : ""}>${esc(label)}</option>`
+    )).join("");
+    const assignedZonesOnly = Boolean(view.assignedZonesOnly);
+    const managedScopeByKey = new Map();
+    const isInManagedZone = (record) => {
+      const recordPeriodId = resolvePeriodId(record, allPeriods);
+      const refDate = record?.inspectionDate || "";
+      const cacheKey = `${recordPeriodId}:${String(refDate).slice(0, 7)}`;
+      if (!managedScopeByKey.has(cacheKey)) {
+        const managedIds = typeof ctx?.getManagedAreaIds === "function"
+          ? ctx.getManagedAreaIds(ctx.currentUser, recordPeriodId, refDate)
+          : null;
+        const managedCodes = typeof ctx?.getManagedZoneCodes === "function"
+          ? ctx.getManagedZoneCodes(ctx.currentUser, recordPeriodId, refDate)
+          : null;
+        managedScopeByKey.set(cacheKey, { managedIds, managedCodes });
+      }
+      const { managedIds, managedCodes } = managedScopeByKey.get(cacheKey);
+      if (!managedIds && !managedCodes) return false;
+      const zoneInfo = resolveFindingZoneInfo(record);
+      if (zoneInfo.areaId && managedIds?.has(zoneInfo.areaId)) return true;
+      if (record?.areaId && managedIds?.has(record.areaId)) return true;
+      const normCode = String(zoneInfo.code || "").trim().toLocaleLowerCase("vi");
+      return Boolean(normCode && managedCodes?.has(normCode));
+    };
+    const visibleMonthRecords = allMonthRecords.filter((record) => {
+      if (assignedZonesOnly && !isInManagedZone(record)) return false;
+      if (view.mobileZoneFilter && resolveFindingZoneInfo(record).key !== view.mobileZoneFilter) return false;
+      return true;
+    });
+    const filteredIssues = visibleMonthRecords
+      .flatMap((sheet) => (sheet.rows || []).map((row, index) => ({ sheet, row, index }))
+        .filter(({ row }) => rowHasContent(row) && rowMatchesMobileStatus(row)))
+      .sort((left, right) => compareFindingsNewestFirst(left.sheet, right.sheet) || right.index - left.index);
     const requestedFindingsPage = Math.max(1, Math.trunc(Number(view.findingsListPage) || 1));
     const findingsPageSize = 50;
-    const localTotalPages = Math.max(1, Math.ceil(visibleMonthRecords.length / findingsPageSize));
+    const localTotalPages = Math.max(1, Math.ceil(filteredIssues.length / findingsPageSize));
     const findingsPage = Math.min(requestedFindingsPage, localTotalPages);
     view.findingsListPage = findingsPage;
-    const monthRecords = visibleMonthRecords.slice((findingsPage - 1) * findingsPageSize, findingsPage * findingsPageSize);
+    const pagedIssues = filteredIssues.slice((findingsPage - 1) * findingsPageSize, findingsPage * findingsPageSize);
     const findingsPager = {
       page: findingsPage,
       totalPages: localTotalPages,
-      totalRows: visibleMonthRecords.reduce((total, record) => total + (record.rows || []).filter(rowHasContent).length, 0),
+      totalRows: filteredIssues.length,
     };
-    const areas = sortedAreas(ctx, periodId);
     const zoneOptions = new Map(areas.map((area) => [area.id, zoneLabel(area)]));
     records.forEach((record) => { const id = resolveAreaId(record, areas) || record.areaId || shortZoneLabel(record.area); if (!zoneOptions.has(id)) zoneOptions.set(id, shortZoneLabel(record.area)); });
     const getMobileAreaInspectors = (targetAreaId) => {
@@ -1161,7 +1274,7 @@
         ${view.mobileEdit ? `<button type="button" data-mobile-reset>${writable ? "Hủy sửa" : "Đóng chi tiết"}</button>${writable ? '<button type="button" class="findings-remove-issue" data-mobile-delete>Xóa vấn đề</button>' : ""}` : ""}</div>
         <p class="findings-message" role="status" aria-live="polite"></p>
       </form>
-      ${mobileList(monthRecords, monthRecords, esc, ctx, monthOptionsHtml, findingsPager, view)}
+      ${mobileList(pagedIssues, esc, ctx, { yearOptionsHtml, monthOptionsHtml, zoneFilterOptionsHtml, statusFilterOptionsHtml }, findingsPager, view)}
     </div>`;
     if (view.scrollToNewFinding) {
       const target = view.scrollToNewFinding;
@@ -1175,13 +1288,52 @@
     const badge = host.closest("#mobileProtoOverlay")?.querySelector(".period-pill-text");
     if (badge) badge.textContent = ctx.periodLabel(ctx.getPeriod(periodId));
     const form = host.querySelector("form");
+    host.querySelector("[data-finding-year]")?.addEventListener("change", (event) => {
+      view.mobileFindingYear = Number(event.target.value) || 0;
+      view.mobileFindingMonth = 0;
+      view.findingMonthKey = "";
+      view.findingsListPage = 1;
+      renderMobile(host, view);
+    });
     host.querySelector("[data-finding-month]")?.addEventListener("change", (event) => {
-      view.findingMonthKey = event.target.value;
+      const val = String(event.target.value || "").trim();
+      if (val.includes("-")) {
+        view.findingMonthKey = val;
+        view.mobileFindingYear = Number(val.slice(0, 4)) || 0;
+        view.mobileFindingMonth = Number(val.slice(5, 7)) || 0;
+      } else {
+        view.mobileFindingMonth = Number(val) || 0;
+        view.findingMonthKey = view.mobileFindingYear && view.mobileFindingMonth
+          ? `${view.mobileFindingYear}-${String(view.mobileFindingMonth).padStart(2, "0")}`
+          : "";
+      }
+      view.findingsListPage = 1;
+      renderMobile(host, view);
+    });
+    host.querySelector("[data-finding-zone-mobile]")?.addEventListener("change", (event) => {
+      view.mobileZoneFilter = event.target.value;
+      view.findingsListPage = 1;
+      renderMobile(host, view);
+    });
+    host.querySelector("[data-finding-status-mobile]")?.addEventListener("change", (event) => {
+      view.mobileStatusFilter = event.target.value;
       view.findingsListPage = 1;
       renderMobile(host, view);
     });
     host.querySelector("[data-findings-assigned-zone-filter]")?.addEventListener("change", (event) => {
       view.assignedZonesOnly = Boolean(event.target.checked);
+      if (view.assignedZonesOnly && view.mobileZoneFilter) {
+        const refDate = view.findingMonthKey ? `${view.findingMonthKey}-01` : "";
+        const managedCodes = typeof ctx?.getManagedZoneCodes === "function"
+          ? ctx.getManagedZoneCodes(ctx.currentUser, periodId, refDate)
+          : new Set();
+        const selectedCode = view.mobileZoneFilter.startsWith("code:")
+          ? view.mobileZoneFilter.slice(5)
+          : "";
+        if (!selectedCode || !managedCodes.has(selectedCode)) {
+          view.mobileZoneFilter = "";
+        }
+      }
       view.findingsListPage = 1;
       renderMobile(host, view);
     });
@@ -1393,7 +1545,17 @@
           await ctx.saveFiveSFinding(data);
           ctx.state.fiveSFindings = [...(ctx.state.fiveSFindings || []).filter((record) => record.id !== data.id), data];
           if (!deleting) {
-            view.findingMonthKey = monthKeyForFinding(data, allPeriods);
+            const savedMonthKey = monthKeyForFinding(data, allPeriods);
+            view.findingMonthKey = savedMonthKey;
+            if (savedMonthKey) {
+              view.mobileFindingYear = Number(savedMonthKey.slice(0, 4)) || 0;
+              view.mobileFindingMonth = Number(savedMonthKey.slice(5, 7)) || 0;
+            }
+            view.mobileStatusFilter = "all";
+            if (view.mobileZoneFilter) {
+              const savedZoneInfo = resolveFindingZoneInfo(data);
+              if (savedZoneInfo.key !== view.mobileZoneFilter) view.mobileZoneFilter = "";
+            }
             const monthIssues = sheets(ctx)
               .filter((record) => monthKeyForFinding(record, allPeriods) === view.findingMonthKey)
               .flatMap((sheet) => (sheet.rows || []).map((savedRow, index) => ({ sheet, row: savedRow, index })))
@@ -1879,7 +2041,12 @@
           } else await ctx.saveFiveSFinding(data);
           ctx.state.fiveSFindings = [...(ctx.state.fiveSFindings || []).filter((item) => !updates.some((updated) => updated.id === item.id)), ...updates];
           if (mobile) {
-            view.findingMonthKey = monthKeyForFinding(data, ctx.getPeriodsByType(ctx.FIVE_S_PERIOD_TYPE));
+            const savedMonthKey = monthKeyForFinding(data, ctx.getPeriodsByType(ctx.FIVE_S_PERIOD_TYPE));
+            view.findingMonthKey = savedMonthKey;
+            if (savedMonthKey) {
+              view.mobileFindingYear = Number(savedMonthKey.slice(0, 4)) || 0;
+              view.mobileFindingMonth = Number(savedMonthKey.slice(5, 7)) || 0;
+            }
             view.findingsListPage = 1;
           }
           await ctx.deleteUnusedPhotoFiles([
@@ -2027,25 +2194,62 @@
     return true;
   }
 
-  function mobileList(records, periodRecords, esc, ctx, monthOptionsHtml = "", pagination = null, view = null) {
-    const issues = records.flatMap((sheet) => (sheet.rows || []).map((row, index) => ({ sheet, row, index })).filter(({ row }) => rowHasContent(row)))
-      .sort((left, right) => compareFindingsNewestFirst(left.sheet, right.sheet) || right.index - left.index);
-    const total = pagination?.totalRows ?? periodRecords.reduce((count, sheet) => count + (sheet.rows || []).filter(rowHasContent).length, 0);
+  function mobileList(issues, esc, ctx, filterHtml = {}, pagination = null, view = null) {
+    const listIssues = Array.isArray(issues) ? issues : [];
+    const total = pagination?.totalRows ?? listIssues.length;
+    const {
+      yearOptionsHtml = "",
+      monthOptionsHtml = "",
+      zoneFilterOptionsHtml = '<option value="">Tất cả Zone</option>',
+      statusFilterOptionsHtml = '<option value="all">Tất cả trạng thái</option>',
+    } = filterHtml || {};
+    const hasExtraFilter = Boolean(view?.mobileZoneFilter || (view?.mobileStatusFilter && view.mobileStatusFilter !== "all"));
+    const emptyTitle = view?.assignedZonesOnly
+      ? (hasExtraFilter ? "Không có vấn đề 5S nào thuộc zone của bạn phù hợp bộ lọc" : "Không có vấn đề 5S nào thuộc zone của bạn trong tháng này")
+      : (hasExtraFilter ? "Không có vấn đề 5S nào phù hợp bộ lọc trong tháng này" : "Chưa có vấn đề trong tháng này");
+    const emptyHint = (view?.assignedZonesOnly || hasExtraFilter)
+      ? "Thử thay đổi bộ lọc để xem thêm vấn đề 5S."
+      : "Điền thông tin ở trên để ghi nhận vấn đề 5S.";
     return `<section class="findings-mobile-list" aria-label="Danh sách vấn đề 5S">
-      <div class="findings-list-heading"><div class="history-heading-filter"><h3 class="history-section-title">VẤN ĐỀ 5S ĐÃ GHI NHẬN</h3><label class="history-period-filter"><span>Tháng</span><select data-finding-month aria-label="Lọc vấn đề 5S theo tháng" ${monthOptionsHtml ? "" : "disabled"}>${monthOptionsHtml || '<option value="">Chưa có dữ liệu</option>'}</select></label></div><span class="findings-list-count">${issues.length === total ? `${total} vấn đề` : `${issues.length} / ${total} vấn đề trong tháng`}</span></div>
+      <div class="findings-list-heading">
+        <div class="history-heading-filter">
+          <div class="history-title-count-row">
+            <h3 class="history-section-title">VẤN ĐỀ 5S ĐÃ GHI NHẬN</h3>
+            <span class="findings-list-count">${listIssues.length === total ? `${total} vấn đề` : `${listIssues.length} / ${total} vấn đề trong tháng`}</span>
+          </div>
+          <div class="mobile-history-filters-grid">
+            <label class="history-period-filter">
+              <span>Năm báo cáo</span>
+              <select data-finding-year aria-label="Lọc vấn đề 5S theo năm báo cáo" ${yearOptionsHtml ? "" : "disabled"}>${yearOptionsHtml || '<option value="">Chưa có dữ liệu</option>'}</select>
+            </label>
+            <label class="history-period-filter">
+              <span>Tháng báo cáo</span>
+              <select data-finding-month aria-label="Lọc vấn đề 5S theo tháng báo cáo" ${monthOptionsHtml ? "" : "disabled"}>${monthOptionsHtml || '<option value="">Chưa có dữ liệu</option>'}</select>
+            </label>
+            <label class="history-period-filter">
+              <span>Zone</span>
+              <select data-finding-zone-mobile aria-label="Lọc vấn đề 5S theo Zone">${zoneFilterOptionsHtml}</select>
+            </label>
+            <label class="history-period-filter">
+              <span>Trạng thái</span>
+              <select data-finding-status-mobile aria-label="Lọc vấn đề 5S theo trạng thái">${statusFilterOptionsHtml}</select>
+            </label>
+          </div>
+        </div>
+      </div>
       <label class="mobile-assigned-zone-filter">
         <input type="checkbox" data-findings-assigned-zone-filter ${view?.assignedZonesOnly ? "checked" : ""}>
-        <span>Chỉ hiển thị Zone được phân công</span>
+        <span>Chỉ hiển thị zone của mình</span>
       </label>
-      ${issues.length ? issues.map(({ sheet, row, index }) => {
+      ${listIssues.length ? listIssues.map(({ sheet, row, index }) => {
         const complete = isFindingResolved(row);
         return `<button type="button" class="findings-record-card" data-open-finding="${esc(sheet.id)}" data-issue-index="${index}">
           ${row.photoDataUrl ? `<img class="findings-record-thumb" src="${esc(photoThumbnailUrl(row.photoDataUrl))}" data-preview-img="${esc(row.photoDataUrl)}" loading="lazy" decoding="async" alt="Ảnh vấn đề 5S" ${photoImageAttributes(row, esc, { sheetId: sheet.id, rowIndex: index, editable: canEditSheet(ctx, sheet) })}>` : '<span class="findings-record-icon" aria-hidden="true">▤</span>'}
           <span class="findings-record-copy"><strong>${esc(shortZoneLabel(sheet.area) || "Chưa chọn Zone")}</strong><span>${esc(row.problem || "Vấn đề 5S")}</span><small>${esc(displayDate(sheet.inspectionDate))}</small></span>
           <span class="findings-status ${complete ? "is-done" : ""}">${complete ? "Đã xử lý" : "Chưa xử lý"}</span><span aria-hidden="true">›</span>
         </button>`;
-      }).join("") : '<div class="findings-empty"><span aria-hidden="true">▤</span><strong>Chưa có vấn đề trong tháng này</strong><p>Điền thông tin ở trên để ghi nhận vấn đề 5S.</p></div>'}
-      ${pagination?.totalPages > 1 ? `<div class="safety-table-pager" aria-label="Phân trang vấn đề 5S"><button type="button" class="tiny-button" data-findings-page="${pagination.page - 1}" ${pagination.page <= 1 ? "disabled" : ""}>Trước</button><span>${issues.length}/${total} · Trang ${pagination.page}/${pagination.totalPages}</span><button type="button" class="tiny-button" data-findings-page="${pagination.page + 1}" ${pagination.page >= pagination.totalPages ? "disabled" : ""}>Sau</button></div>` : ""}
+      }).join("") : `<div class="findings-empty"><span aria-hidden="true">▤</span><strong>${esc(emptyTitle)}</strong><p>${esc(emptyHint)}</p></div>`}
+      ${pagination?.totalPages > 1 ? `<div class="safety-table-pager" aria-label="Phân trang vấn đề 5S"><button type="button" class="tiny-button" data-findings-page="${pagination.page - 1}" ${pagination.page <= 1 ? "disabled" : ""}>Trước</button><span>${listIssues.length}/${total} · Trang ${pagination.page}/${pagination.totalPages}</span><button type="button" class="tiny-button" data-findings-page="${pagination.page + 1}" ${pagination.page >= pagination.totalPages ? "disabled" : ""}>Sau</button></div>` : ""}
     </section>`;
   }
 

@@ -77,7 +77,11 @@
   let currentFiveSZoneId = "";
   let currentSafetyZoneId = "";
   let currentSafetyHistoryPage = 1;
+  let currentSafetyYear = "";
+  let currentSafetyMonth = "";
   let currentSafetyMonthKey = "";
+  let currentSafetyFilterZone = "";
+  let currentSafetyFilterStatus = "";
   let currentSafetyAssignedZonesOnly = false;
   let safetyHistoryPageKey = "";
   let safetyHistoryPageRequestId = 0;
@@ -1499,6 +1503,11 @@
       mobileAccountKey = nextAccountKey;
       currentFiveSZoneId = "";
       currentSafetyZoneId = "";
+      currentSafetyYear = "";
+      currentSafetyMonth = "";
+      currentSafetyMonthKey = "";
+      currentSafetyFilterZone = "";
+      currentSafetyFilterStatus = "";
       currentSafetyAssignedZonesOnly = false;
       currentFiveSScoreSource = "";
       currentFiveSScoreSourceUserKey = nextAccountKey;
@@ -1963,24 +1972,19 @@
     const safetyIssueLockedAttr = canCreateOrEditSafety ? "" : "disabled";
     const safetyCountermeasureLockedAttr = canEditSafetyCountermeasure ? "" : "disabled";
 
-    const activeMonthKey = monthKeyFromDate(context?.todayIsoDate?.() || new Date());
-
-    const monthOptions = new Map();
-    allRecords.forEach((r) => {
-      const key = monthKeyForSafetyRecord(r, context);
-      if (key) monthOptions.set(key, key);
-    });
-    if (activeMonthKey) {
-      monthOptions.set(activeMonthKey, activeMonthKey);
-    }
-    const sortedMonthKeys = [...monthOptions.keys()].sort((a, b) => b.localeCompare(a));
-    if (!sortedMonthKeys.includes(currentSafetyMonthKey)) {
-      currentSafetyMonthKey = activeMonthKey && sortedMonthKeys.includes(activeMonthKey) ? activeMonthKey : (sortedMonthKeys[0] || "");
-    }
-    const monthOptionsHtml = sortedMonthKeys.map((key) => {
-      const [year, month] = key.split("-");
-      return `<option value="${escapeHtml(key)}" ${key === currentSafetyMonthKey ? "selected" : ""}>Tháng ${Number(month)}/${year}</option>`;
-    }).join("");
+    const safetyFilters = computeSafetyHistoryFilters(allRecords, context);
+    const yearOptionsHtml = safetyFilters.availableYears.map((year) => (
+      `<option value="${escapeHtml(String(year))}" ${String(year) === currentSafetyYear ? "selected" : ""}>${escapeHtml(String(year))}</option>`
+    )).join("");
+    const monthOptionsHtml = safetyFilters.availableMonths.map((month) => (
+      `<option value="${escapeHtml(String(month))}" ${String(month) === currentSafetyMonth ? "selected" : ""}>Tháng ${escapeHtml(String(month))}</option>`
+    )).join("");
+    const zoneOptionsHtml = '<option value="">Tất cả Zone</option>' + safetyFilters.zoneOptions.map((option) => (
+      `<option value="${escapeHtml(option.key)}" ${option.key === currentSafetyFilterZone ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+    )).join("");
+    const statusOptionsHtml = safetyFilters.statusOptions.map((option) => (
+      `<option value="${escapeHtml(option.value)}" ${option.value === currentSafetyFilterStatus ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+    )).join("");
 
     screen.innerHTML = `
       <div class="mobile-safety-container">
@@ -2257,22 +2261,42 @@
         <div class="mobile-history-section">
           <div class="history-section-header">
             <div class="history-heading-filter">
-              <h3 class="history-section-title">Danh sách mối nguy đã ghi nhận</h3>
-              <div class="history-period-count-group">
+              <div class="history-title-count-row">
+                <h3 class="history-section-title">Danh sách mối nguy đã ghi nhận</h3>
+                <span class="history-count-badge" id="mobileSafetyHistoryCount"></span>
+              </div>
+              <div class="mobile-history-filters-grid">
                 <label class="history-period-filter">
-                  <span>Tháng</span>
-                  <select id="mobileSafetyMonthFilter" aria-label="Lọc mối nguy theo tháng" ${monthOptionsHtml ? "" : "disabled"}>
+                  <span>Năm báo cáo</span>
+                  <select id="mobileSafetyYearFilter" aria-label="Lọc mối nguy theo năm báo cáo" ${yearOptionsHtml ? "" : "disabled"}>
+                    ${yearOptionsHtml || '<option value="">Chưa có dữ liệu</option>'}
+                  </select>
+                </label>
+                <label class="history-period-filter">
+                  <span>Tháng báo cáo</span>
+                  <select id="mobileSafetyMonthFilter" aria-label="Lọc mối nguy theo tháng báo cáo" ${monthOptionsHtml ? "" : "disabled"}>
                     ${monthOptionsHtml || '<option value="">Chưa có dữ liệu</option>'}
                   </select>
                 </label>
-                <span class="history-count-badge" id="mobileSafetyHistoryCount"></span>
+                <label class="history-period-filter">
+                  <span>Zone</span>
+                  <select id="mobileSafetyZoneFilter" aria-label="Lọc mối nguy theo Zone">
+                    ${zoneOptionsHtml}
+                  </select>
+                </label>
+                <label class="history-period-filter">
+                  <span>Trạng thái</span>
+                  <select id="mobileSafetyStatusFilter" aria-label="Lọc mối nguy theo trạng thái">
+                    ${statusOptionsHtml}
+                  </select>
+                </label>
               </div>
             </div>
           </div>
 
           <label class="mobile-assigned-zone-filter">
             <input type="checkbox" id="mobileSafetyAssignedZoneFilter" ${currentSafetyAssignedZonesOnly ? "checked" : ""}>
-            <span>Chỉ hiển thị Zone được phân công</span>
+            <span>Chỉ hiển thị zone của mình</span>
           </label>
 
           <div class="history-cards-list" id="mobileSafetyHistoryList"></div>
@@ -2287,6 +2311,199 @@
     wireSafetyHistory(screen, context, overlay);
   }
 
+  function normalizeSafetyHistoryStatus(status, context) {
+    if (typeof context?.normalizeIssueStatus === "function") {
+      return context.normalizeIssueStatus(status);
+    }
+    const normalizedText = String(status || "").trim().toLocaleLowerCase("vi").replace(/[\s-]+/g, "_");
+    if (["closed", "done", "da_xu_ly", "đã_xử_lý"].includes(normalizedText)) return "closed";
+    if (["in_progress", "processing", "dang_xu_ly", "đang_xử_lý"].includes(normalizedText)) return "in_progress";
+    if (["overdue", "qua_han", "quá_hạn"].includes(normalizedText)) return "overdue";
+    return "open";
+  }
+
+  function getSafetyHistoryStatusOptions(context) {
+    const baseOptions = Array.isArray(context?.ISSUE_STATUS_OPTIONS) && context.ISSUE_STATUS_OPTIONS.length
+      ? context.ISSUE_STATUS_OPTIONS
+      : [
+          { value: "open", label: "Chưa xử lý" },
+          { value: "closed", label: "Đã xử lý" },
+          { value: "in_progress", label: "Đang xử lý" },
+          { value: "overdue", label: "Quá hạn" },
+        ];
+    return [{ value: "", label: "Tất cả trạng thái" }, ...baseOptions];
+  }
+
+  function extractLegacyZoneCode(value) {
+    return String(value || "")
+      .trim()
+      .replace(/^zone\s*/i, "")
+      .split(/[·-]/)[0]
+      .trim();
+  }
+
+  function resolveSafetyRecordZoneInfo(record, context, fallbackAreas = []) {
+    const recordAreas = record?.periodId ? (context?.getAreasForPeriod?.(record.periodId) || []) : [];
+    const candidateAreas = recordAreas.length ? recordAreas : fallbackAreas;
+    const legacyCode = extractLegacyZoneCode(record?.area || record?.zone || record?.areaCode || record?.issueLocation || "");
+    const legacyCodeLower = legacyCode.toLocaleLowerCase("vi");
+    const findArea = (list) => list.find((item) => item?.id && item.id === record?.areaId)
+      || (legacyCodeLower
+        ? list.find((item) => String(item?.templateCode || item?.code || "").trim().toLocaleLowerCase("vi") === legacyCodeLower)
+        : null);
+    const area = findArea(candidateAreas) || (candidateAreas !== fallbackAreas ? findArea(fallbackAreas) : null);
+    const code = String(area?.templateCode || area?.code || legacyCode || "").trim();
+    const normCode = code.toLocaleLowerCase("vi");
+    if (normCode) {
+      return { area, areaId: area?.id || record?.areaId || "", code, key: `code:${normCode}`, label: `Zone ${code}` };
+    }
+    const areaId = String(area?.id || record?.areaId || "").trim();
+    if (areaId) {
+      return { area, areaId, code: "", key: `id:${areaId}`, label: String(record?.issueLocation || "Zone").trim() || "Zone" };
+    }
+    const rawLabel = String(record?.issueLocation || "Zone").trim() || "Zone";
+    return { area: null, areaId: "", code: "", key: `legacy:${rawLabel.toLocaleLowerCase("vi")}`, label: rawLabel };
+  }
+
+  function computeSafetyHistoryFilters(allRecords, context) {
+    const monthKeysSet = new Set();
+    (allRecords || []).forEach((record) => {
+      const key = monthKeyForSafetyRecord(record, context);
+      if (key) monthKeysSet.add(key);
+    });
+    const availableMonthKeys = [...monthKeysSet].sort((a, b) => b.localeCompare(a));
+    const availableYears = [...new Set(availableMonthKeys.map((key) => Number(key.slice(0, 4))))]
+      .filter((year) => Number.isInteger(year) && year > 0)
+      .sort((a, b) => b - a);
+
+    let selectedYear = Number(currentSafetyYear) || 0;
+    if (!availableYears.includes(selectedYear)) {
+      const keyYear = Number(String(currentSafetyMonthKey || "").slice(0, 4)) || 0;
+      selectedYear = availableYears.includes(keyYear) ? keyYear : (availableYears[0] || 0);
+    }
+
+    const availableMonths = selectedYear
+      ? [...new Set(availableMonthKeys
+          .filter((key) => Number(key.slice(0, 4)) === selectedYear)
+          .map((key) => Number(key.slice(5, 7))))]
+          .filter((month) => Number.isInteger(month) && month >= 1 && month <= 12)
+          .sort((a, b) => b - a)
+      : [];
+
+    let selectedMonth = Number(currentSafetyMonth) || 0;
+    if (!availableMonths.includes(selectedMonth)) {
+      const keyYear = Number(String(currentSafetyMonthKey || "").slice(0, 4)) || 0;
+      const keyMonth = Number(String(currentSafetyMonthKey || "").slice(5, 7)) || 0;
+      selectedMonth = (keyYear === selectedYear && availableMonths.includes(keyMonth))
+        ? keyMonth
+        : (availableMonths[0] || 0);
+    }
+
+    currentSafetyYear = selectedYear ? String(selectedYear) : "";
+    currentSafetyMonth = selectedMonth ? String(selectedMonth) : "";
+    currentSafetyMonthKey = selectedYear && selectedMonth
+      ? `${selectedYear}-${String(selectedMonth).padStart(2, "0")}`
+      : "";
+
+    const monthRecords = currentSafetyMonthKey
+      ? (allRecords || []).filter((rec) => monthKeyForSafetyRecord(rec, context) === currentSafetyMonthKey)
+      : [];
+
+    const activePeriodId = context?.getActivePeriodId?.(context.SAFETY_PERIOD_TYPE) || "";
+    const activeAreas = (context?.getAreasForPeriod?.(activePeriodId) || [])
+      .filter((area) => String(area?.templateCode || area?.code || "").trim() !== "27");
+    const zoneMap = new Map();
+    const addAreaOption = (area) => {
+      const code = String(area?.templateCode || area?.code || "").trim();
+      if (!code || code === "27") return;
+      const key = `code:${code.toLocaleLowerCase("vi")}`;
+      if (!zoneMap.has(key)) {
+        zoneMap.set(key, { key, code, label: `Zone ${code}` });
+      }
+    };
+    activeAreas.forEach(addAreaOption);
+    const seenPeriodIds = new Set([activePeriodId]);
+    monthRecords.forEach((record) => {
+      if (record?.periodId && !seenPeriodIds.has(record.periodId)) {
+        seenPeriodIds.add(record.periodId);
+        (context?.getAreasForPeriod?.(record.periodId) || []).forEach(addAreaOption);
+      }
+      const zoneInfo = resolveSafetyRecordZoneInfo(record, context, activeAreas);
+      if (zoneInfo.key && !zoneMap.has(zoneInfo.key)) {
+        zoneMap.set(zoneInfo.key, { key: zoneInfo.key, code: zoneInfo.code, label: zoneInfo.label });
+      }
+    });
+    const zoneOptions = [...zoneMap.values()].sort((left, right) => {
+      if (typeof context?.compareZoneCodesByOrder === "function") {
+        return context.compareZoneCodesByOrder({ code: left.code || left.label }, { code: right.code || right.label });
+      }
+      if (typeof window !== "undefined" && typeof window.CustomDropdown?.compareZoneCodesByOrder === "function") {
+        return window.CustomDropdown.compareZoneCodesByOrder(left.label, right.label);
+      }
+      return String(left.code || left.label).localeCompare(String(right.code || right.label), "vi", { numeric: true });
+    });
+    if (currentSafetyFilterZone && !zoneMap.has(currentSafetyFilterZone)) {
+      currentSafetyFilterZone = "";
+    }
+
+    const statusOptions = getSafetyHistoryStatusOptions(context);
+    if (currentSafetyFilterStatus && !statusOptions.some((opt) => opt.value === currentSafetyFilterStatus)) {
+      currentSafetyFilterStatus = "";
+    }
+
+    return {
+      availableYears,
+      availableMonths,
+      selectedYear,
+      selectedMonth,
+      monthRecords,
+      zoneOptions,
+      statusOptions,
+    };
+  }
+
+  function syncSafetyHistoryFilterElements(screen, filters) {
+    const yearSelect = screen.querySelector("#mobileSafetyYearFilter");
+    const monthSelect = screen.querySelector("#mobileSafetyMonthFilter");
+    const zoneSelect = screen.querySelector("#mobileSafetyZoneFilter");
+    const statusSelect = screen.querySelector("#mobileSafetyStatusFilter");
+    const ownZoneCheckbox = screen.querySelector("#mobileSafetyAssignedZoneFilter");
+
+    if (yearSelect) {
+      yearSelect.innerHTML = filters.availableYears.length
+        ? filters.availableYears.map((year) => (
+            `<option value="${escapeHtml(String(year))}" ${String(year) === currentSafetyYear ? "selected" : ""}>${escapeHtml(String(year))}</option>`
+          )).join("")
+        : '<option value="">Chưa có dữ liệu</option>';
+      yearSelect.value = currentSafetyYear;
+      yearSelect.disabled = !filters.availableYears.length;
+    }
+    if (monthSelect) {
+      monthSelect.innerHTML = filters.availableMonths.length
+        ? filters.availableMonths.map((month) => (
+            `<option value="${escapeHtml(String(month))}" ${String(month) === currentSafetyMonth ? "selected" : ""}>Tháng ${escapeHtml(String(month))}</option>`
+          )).join("")
+        : '<option value="">Chưa có dữ liệu</option>';
+      monthSelect.value = currentSafetyMonth;
+      monthSelect.disabled = !filters.availableMonths.length;
+    }
+    if (zoneSelect) {
+      zoneSelect.innerHTML = '<option value="">Tất cả Zone</option>' + filters.zoneOptions.map((option) => (
+        `<option value="${escapeHtml(option.key)}" ${option.key === currentSafetyFilterZone ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+      )).join("");
+      zoneSelect.value = currentSafetyFilterZone;
+    }
+    if (statusSelect) {
+      statusSelect.innerHTML = filters.statusOptions.map((option) => (
+        `<option value="${escapeHtml(option.value)}" ${option.value === currentSafetyFilterStatus ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+      )).join("");
+      statusSelect.value = currentSafetyFilterStatus;
+    }
+    if (ownZoneCheckbox) {
+      ownZoneCheckbox.checked = Boolean(currentSafetyAssignedZonesOnly);
+    }
+  }
+
   function renderSafetyHistory(screen, context, periodId, dateStr) {
     const list = screen.querySelector("#mobileSafetyHistoryList");
     const count = screen.querySelector("#mobileSafetyHistoryCount");
@@ -2296,28 +2513,39 @@
     const period = context?.getPeriod?.(catalogPeriodId);
     const periodAreas = context?.getAreasForPeriod?.(catalogPeriodId) || [];
     const reportableAreas = periodAreas.filter((area) => String(area.templateCode || area.code || "").trim() !== "27");
-    const areaAccessByPeriod = new Map();
-    const recordIsInAssignedZone = (record) => {
-      if (typeof context?.getAllowedAreaIds !== "function") return true;
+    const managedAccessByScope = new Map();
+    const recordIsInManagedZone = (record) => {
       const recordPeriodId = record?.periodId || catalogPeriodId;
-      if (!areaAccessByPeriod.has(recordPeriodId)) {
-        areaAccessByPeriod.set(recordPeriodId, {
-          allowedIds: context.getAllowedAreaIds(context.currentUser, recordPeriodId),
-          areas: context?.getAreasForPeriod?.(recordPeriodId) || [],
-        });
+      const recordIssueDate = context?.getSafetyRecordIssueDate?.(record, context?.getPeriod?.(recordPeriodId)) || record?.issueDate || "";
+      const cacheKey = `${recordPeriodId}:${String(recordIssueDate || "").slice(0, 7)}`;
+      if (!managedAccessByScope.has(cacheKey)) {
+        const areas = context?.getAreasForPeriod?.(recordPeriodId) || [];
+        const managedIds = typeof context?.getManagedAreaIds === "function"
+          ? context.getManagedAreaIds(context.currentUser, recordPeriodId, recordIssueDate)
+          : null;
+        const managedCodes = typeof context?.getManagedZoneCodes === "function"
+          ? context.getManagedZoneCodes(context.currentUser, recordPeriodId, recordIssueDate)
+          : null;
+        managedAccessByScope.set(cacheKey, { managedIds, managedCodes, areas });
       }
-      const { allowedIds, areas } = areaAccessByPeriod.get(recordPeriodId);
-      if (!allowedIds || typeof allowedIds.has !== "function") return true;
-      if (record?.areaId && allowedIds.has(record.areaId)) return true;
-      const legacyZone = String(record?.area || record?.zone || record?.areaCode || record?.issueLocation || "")
-        .trim()
-        .replace(/^zone\s*/i, "")
-        .split(/[·-]/)[0]
-        .trim()
-        .toLocaleLowerCase("vi");
-      const area = areas.find((item) => item.id === record?.areaId)
-        || areas.find((item) => String(item.code || "").trim().toLocaleLowerCase("vi") === legacyZone);
-      return Boolean(area && allowedIds.has(area.id));
+      const { managedIds, managedCodes, areas } = managedAccessByScope.get(cacheKey);
+      if (!managedIds && !managedCodes) return false;
+      if (record?.areaId && managedIds?.has(record.areaId)) return true;
+      const zoneInfo = resolveSafetyRecordZoneInfo(record, context, areas.length ? areas : periodAreas);
+      if (zoneInfo.area?.id && managedIds?.has(zoneInfo.area.id)) return true;
+      const normCode = String(zoneInfo.code || "").trim().toLocaleLowerCase("vi");
+      return Boolean(normCode && managedCodes?.has(normCode));
+    };
+    const matchesSafetyFilters = (record) => {
+      if (currentSafetyAssignedZonesOnly && !recordIsInManagedZone(record)) return false;
+      if (currentSafetyFilterZone) {
+        const zoneInfo = resolveSafetyRecordZoneInfo(record, context, periodAreas);
+        if (zoneInfo.key !== currentSafetyFilterZone) return false;
+      }
+      if (currentSafetyFilterStatus) {
+        if (normalizeSafetyHistoryStatus(record?.issueStatus, context) !== currentSafetyFilterStatus) return false;
+      }
+      return true;
     };
     const sortByAssessmentDate = (a, b) => {
         const dateA = context?.getSafetyRecordIssueDate?.(a, context?.getPeriod?.(a.periodId)) || "";
@@ -2329,9 +2557,12 @@
         return String(b.id || "").localeCompare(String(a.id || ""));
       };
     const allRecords = (context?.state?.safetyRecords || []).slice().sort(sortByAssessmentDate);
+    const filterSourceRecords = allRecords.length ? allRecords : (safetyHistoryPageData?.items || []);
+    const filters = computeSafetyHistoryFilters(filterSourceRecords, context);
+    syncSafetyHistoryFilterElements(screen, filters);
     const allMonthRecords = currentSafetyMonthKey
       ? allRecords.filter((rec) => monthKeyForSafetyRecord(rec, context) === currentSafetyMonthKey)
-      : allRecords;
+      : [];
 
     let selYear = 0;
     let selMonth = 0;
@@ -2362,25 +2593,29 @@
         });
     }
     const serverPage = safetyHistoryPageData?.key === pageKey ? safetyHistoryPageData : null;
-    const assignedMonthRecords = currentSafetyAssignedZonesOnly
-      ? allMonthRecords.filter(recordIsInAssignedZone)
+    const hasClientFilters = Boolean(currentSafetyAssignedZonesOnly || currentSafetyFilterZone || currentSafetyFilterStatus);
+    const filteredMonthRecords = hasClientFilters
+      ? allMonthRecords.filter(matchesSafetyFilters)
       : allMonthRecords;
     const serverPageItems = serverPage?.items
       ? (currentSafetyMonthKey
           ? serverPage.items.filter((rec) => monthKeyForSafetyRecord(rec, context) === currentSafetyMonthKey)
           : serverPage.items)
       : null;
-    const totalMonthRecords = currentSafetyAssignedZonesOnly
-      ? (allMonthRecords.length ? assignedMonthRecords.length : (serverPage?.items || []).filter(recordIsInAssignedZone).length)
+    const filteredServerItems = serverPageItems
+      ? (hasClientFilters ? serverPageItems.filter(matchesSafetyFilters) : serverPageItems)
+      : null;
+    const totalMonthRecords = hasClientFilters
+      ? (allMonthRecords.length ? filteredMonthRecords.length : (filteredServerItems || []).length)
       : currentSafetyMonthKey
         ? (allMonthRecords.length || (serverPage?.key === pageKey ? serverPage.total : 0))
         : (serverPage?.total ?? allMonthRecords.length);
     const totalPages = Math.max(1, Math.ceil(totalMonthRecords / 20));
     currentSafetyHistoryPage = Math.min(currentSafetyHistoryPage, totalPages);
-    const baseItems = currentSafetyAssignedZonesOnly
+    const baseItems = hasClientFilters
       ? (allMonthRecords.length
-          ? assignedMonthRecords.slice((currentSafetyHistoryPage - 1) * 20, currentSafetyHistoryPage * 20)
-          : (serverPageItems || []).filter(recordIsInAssignedZone))
+          ? filteredMonthRecords.slice((currentSafetyHistoryPage - 1) * 20, currentSafetyHistoryPage * 20)
+          : (filteredServerItems || []))
       : (serverPageItems || allMonthRecords.slice((currentSafetyHistoryPage - 1) * 20, currentSafetyHistoryPage * 20));
     const recentRecords = baseItems.slice().sort(sortByAssessmentDate);
 
@@ -2390,10 +2625,17 @@
       : `${totalMonthRecords} mối nguy`;
 
     if (!recentRecords.length) {
+      const emptyText = currentSafetyAssignedZonesOnly
+        ? (currentSafetyFilterZone || currentSafetyFilterStatus
+            ? "Không có mối nguy nào thuộc zone của bạn phù hợp bộ lọc trong tháng này."
+            : "Không có mối nguy nào thuộc zone của bạn trong tháng này.")
+        : (currentSafetyFilterZone || currentSafetyFilterStatus
+            ? "Không có mối nguy nào phù hợp bộ lọc trong tháng này."
+            : "Chưa có báo cáo mối nguy nào trong tháng này.");
       list.innerHTML = `
         <div class="history-empty-card">
           <i class="fa-solid fa-shield-check text-slate-500 text-2xl mb-1"></i>
-          <p>${currentSafetyAssignedZonesOnly ? "Không có mối nguy ở các Zone được phân công trong tháng này." : "Chưa có báo cáo mối nguy nào trong tháng này."}</p>
+          <p>${emptyText}</p>
         </div>
       `;
       return;
@@ -2454,29 +2696,75 @@
 
   function wireSafetyHistory(screen, context, overlay) {
     const list = screen.querySelector("#mobileSafetyHistoryList");
+    const yearSelect = screen.querySelector("#mobileSafetyYearFilter");
     const monthSelect = screen.querySelector("#mobileSafetyMonthFilter");
+    const zoneSelect = screen.querySelector("#mobileSafetyZoneFilter");
+    const statusSelect = screen.querySelector("#mobileSafetyStatusFilter");
     const assignedZoneFilter = screen.querySelector("#mobileSafetyAssignedZoneFilter");
     if (!list) return;
 
-    if (monthSelect) {
-      monthSelect.addEventListener("change", (event) => {
-        currentSafetyMonthKey = event.target.value;
-        currentSafetyHistoryPage = 1;
-        safetyHistoryPageKey = "";
-        safetyHistoryPageData = null;
-        const now = new Date();
-        const dateStr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-        renderSafetyHistory(screen, context, "", dateStr);
-      });
-    }
-    assignedZoneFilter?.addEventListener("change", (event) => {
-      currentSafetyAssignedZonesOnly = Boolean(event.target.checked);
+    const refreshHistory = () => {
       currentSafetyHistoryPage = 1;
       safetyHistoryPageKey = "";
       safetyHistoryPageData = null;
       const now = new Date();
       const dateStr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       renderSafetyHistory(screen, context, "", dateStr);
+    };
+
+    if (yearSelect) {
+      yearSelect.addEventListener("change", (event) => {
+        currentSafetyYear = event.target.value;
+        currentSafetyMonth = "";
+        currentSafetyMonthKey = "";
+        refreshHistory();
+      });
+    }
+    if (monthSelect) {
+      monthSelect.addEventListener("change", (event) => {
+        const val = String(event.target.value || "").trim();
+        if (val.includes("-")) {
+          currentSafetyMonthKey = val;
+          const [y, m] = val.split("-");
+          currentSafetyYear = String(Number(y) || "");
+          currentSafetyMonth = String(Number(m) || "");
+        } else {
+          currentSafetyMonth = val;
+          currentSafetyMonthKey = currentSafetyYear && currentSafetyMonth
+            ? `${currentSafetyYear}-${String(Number(currentSafetyMonth)).padStart(2, "0")}`
+            : "";
+        }
+        refreshHistory();
+      });
+    }
+    if (zoneSelect) {
+      zoneSelect.addEventListener("change", (event) => {
+        currentSafetyFilterZone = event.target.value;
+        refreshHistory();
+      });
+    }
+    if (statusSelect) {
+      statusSelect.addEventListener("change", (event) => {
+        currentSafetyFilterStatus = event.target.value;
+        refreshHistory();
+      });
+    }
+    assignedZoneFilter?.addEventListener("change", (event) => {
+      currentSafetyAssignedZonesOnly = Boolean(event.target.checked);
+      if (currentSafetyAssignedZonesOnly && currentSafetyFilterZone) {
+        const activePeriodId = context?.getActivePeriodId?.(context.SAFETY_PERIOD_TYPE) || "";
+        const refDate = currentSafetyMonthKey ? `${currentSafetyMonthKey}-01` : "";
+        const managedCodes = typeof context?.getManagedZoneCodes === "function"
+          ? context.getManagedZoneCodes(context.currentUser, activePeriodId, refDate)
+          : new Set();
+        const selectedCode = currentSafetyFilterZone.startsWith("code:")
+          ? currentSafetyFilterZone.slice(5)
+          : "";
+        if (!selectedCode || !managedCodes.has(selectedCode)) {
+          currentSafetyFilterZone = "";
+        }
+      }
+      refreshHistory();
     });
 
     list.addEventListener("click", (event) => {
@@ -3093,8 +3381,20 @@
           }
           const savedMonthKey = monthKeyForSafetyRecord(savedRecord, context);
           currentSafetyHistoryPage = 1;
+          if (typeof currentSafetyFilterStatus !== "undefined") {
+            currentSafetyFilterStatus = "";
+          }
+          if (typeof currentSafetyFilterZone !== "undefined" && currentSafetyFilterZone && typeof resolveSafetyRecordZoneInfo === "function") {
+            const savedZoneInfo = resolveSafetyRecordZoneInfo(savedRecord, context, context?.getAreasForPeriod?.(safetyPeriodId) || []);
+            if (savedZoneInfo.key !== currentSafetyFilterZone) {
+              currentSafetyFilterZone = "";
+            }
+          }
           if (savedMonthKey) {
             currentSafetyMonthKey = savedMonthKey;
+            const [savedYear, savedMonth] = savedMonthKey.split("-");
+            if (typeof currentSafetyYear !== "undefined") currentSafetyYear = String(Number(savedYear) || "");
+            if (typeof currentSafetyMonth !== "undefined") currentSafetyMonth = String(Number(savedMonth) || "");
             const savedMonthRecords = (context?.state?.safetyRecords || [])
               .filter((record) => monthKeyForSafetyRecord(record, context) === savedMonthKey)
               .sort((left, right) => {

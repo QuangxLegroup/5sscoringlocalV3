@@ -4402,6 +4402,136 @@
     return false;
   }
 
+  function getCounterpartPeriodIdForReference(targetType, referencePeriodId = "", referenceDate = "") {
+    const normalizedTarget = normalizeCatalogType(targetType);
+    const periods = getPeriodsByType(normalizedTarget);
+    const activePeriodId = getActivePeriodId(normalizedTarget);
+    const activePeriod = getPeriod(activePeriodId);
+    const referencePeriod = getPeriod(referencePeriodId);
+    let targetYear = 0;
+    let targetMonth = 0;
+    const dateMatch = /^(\d{4})-(\d{1,2})/.exec(String(referenceDate || "").trim());
+    if (dateMatch) {
+      targetYear = Number(dateMatch[1]) || 0;
+      targetMonth = Number(dateMatch[2]) || 0;
+    } else if (referencePeriod?.year && referencePeriod?.month) {
+      targetYear = Number(referencePeriod.year) || 0;
+      targetMonth = Number(referencePeriod.month) || 0;
+    }
+    if (targetYear && targetMonth) {
+      const isSameMonth = (period) => Boolean(
+        period?.year && period?.month
+        && Number(period.year) === targetYear
+        && Number(period.month) === targetMonth,
+      );
+      if (isSameMonth(activePeriod)) return activePeriod.id;
+      const matched = periods.find(isSameMonth);
+      if (matched) return matched.id;
+    }
+    return activePeriodId || periods[0]?.id || "";
+  }
+
+  function getManagedCatalogAreasForPeriod(account, periodId, catalogType) {
+    const areaIds = new Set();
+    const zoneCodes = new Set();
+    if (!account) return { areaIds, zoneCodes };
+    const normalizedType = normalizeCatalogType(catalogType);
+    const effectivePeriodId = periodId || getActivePeriodId(normalizedType);
+    const periodAreas = getAreasForPeriod(effectivePeriodId);
+    const areas = periodAreas.length ? periodAreas : getAreas(normalizedType);
+    const managers = getPeriodCatalogManagers(normalizedType, effectivePeriodId);
+    const matchedManagerIds = new Set(
+      managers
+        .filter((manager) => manager?.id && accountMatchesCatalogPerson(account, manager))
+        .map((manager) => manager.id),
+    );
+    const managerIds = new Set(matchedManagerIds);
+    const isPrimaryZoneOwner = getAccountRoleForType(account, normalizedType) === ROLE_ZONE_OWNER;
+    if (isPrimaryZoneOwner) {
+      const primaryManagerId = getAccountPersonId(account, normalizedType);
+      if (primaryManagerId) managerIds.add(primaryManagerId);
+    }
+
+    const addArea = (area) => {
+      if (!area) return;
+      if (area.id) areaIds.add(area.id);
+      const safetyCode = getSafetyAreaCode(area).toLocaleLowerCase("vi");
+      const rawCode = String(area.code || "").trim().toLocaleLowerCase("vi");
+      if (safetyCode) zoneCodes.add(safetyCode);
+      if (rawCode) zoneCodes.add(rawCode);
+    };
+
+    let matchedByScorerId = false;
+    areas.forEach((area) => {
+      const isDeptHead = isAreaManagedByDepartmentHead(area, account)
+        || Boolean(area.departmentHead && accountMatchesDepartmentHeadPerson(account, {
+          name: area.departmentHead,
+          employeeCode: area.departmentHeadEmployeeCode,
+        }));
+      const isZoneOwnerById = Boolean(area.scorerId && managerIds.has(area.scorerId));
+      const isZoneOwnerByName = Boolean(
+        !area.scorerId
+        && (area.responsibleName || area.scorerName)
+        && accountMatchesCatalogPerson(account, { name: area.responsibleName || area.scorerName }),
+      );
+      if (isZoneOwnerById) matchedByScorerId = true;
+      if (isDeptHead || isZoneOwnerById || isZoneOwnerByName) {
+        addArea(area);
+      }
+    });
+
+    if (isPrimaryZoneOwner && matchedManagerIds.size === 0 && !matchedByScorerId) {
+      const fallbackAreaIds = new Set(getAccountAreaIds(account, normalizedType));
+      areas.forEach((area) => {
+        if (fallbackAreaIds.has(area.id)
+          || fallbackAreaIds.has(String(area.code))
+          || fallbackAreaIds.has(`Zone ${area.code}`)) {
+          addArea(area);
+        }
+      });
+    }
+
+    return { areaIds, zoneCodes };
+  }
+
+  function getManagedZoneScope(account = currentUser, periodId = getActivePeriodId(FIVE_S_PERIOD_TYPE), referenceDate = "") {
+    if (!account) {
+      return { areaIds: new Set(), zoneCodes: new Set() };
+    }
+    const primaryType = getCatalogTypeForPeriod(periodId);
+    const effectivePeriodId = periodId || getActivePeriodId(primaryType);
+    const primaryAreas = getAreasForPeriod(effectivePeriodId);
+    const primaryManaged = getManagedCatalogAreasForPeriod(account, effectivePeriodId, primaryType);
+    const dateMatchedPrimaryId = referenceDate ? getCounterpartPeriodIdForReference(primaryType, effectivePeriodId, referenceDate) : "";
+    const dateMatchedPrimaryManaged = dateMatchedPrimaryId && dateMatchedPrimaryId !== effectivePeriodId
+      ? getManagedCatalogAreasForPeriod(account, dateMatchedPrimaryId, primaryType)
+      : { areaIds: new Set(), zoneCodes: new Set() };
+    const counterpartType = primaryType === SAFETY_PERIOD_TYPE ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
+    const counterpartPeriodId = getCounterpartPeriodIdForReference(counterpartType, effectivePeriodId, referenceDate);
+    const counterpartManaged = counterpartPeriodId
+      ? getManagedCatalogAreasForPeriod(account, counterpartPeriodId, counterpartType)
+      : { areaIds: new Set(), zoneCodes: new Set() };
+
+    const zoneCodes = new Set([...primaryManaged.zoneCodes, ...dateMatchedPrimaryManaged.zoneCodes, ...counterpartManaged.zoneCodes]);
+    const areaIds = new Set([...primaryManaged.areaIds, ...dateMatchedPrimaryManaged.areaIds]);
+    primaryAreas.forEach((area) => {
+      const safetyCode = getSafetyAreaCode(area).toLocaleLowerCase("vi");
+      const rawCode = String(area.code || "").trim().toLocaleLowerCase("vi");
+      if ((safetyCode && zoneCodes.has(safetyCode)) || (rawCode && zoneCodes.has(rawCode))) {
+        if (area.id) areaIds.add(area.id);
+      }
+    });
+    return { areaIds, zoneCodes };
+  }
+
+  function getManagedAreaIds(account = currentUser, periodId = getActivePeriodId(FIVE_S_PERIOD_TYPE), referenceDate = "") {
+    return getManagedZoneScope(account, periodId, referenceDate).areaIds;
+  }
+
+  function getManagedZoneCodes(account = currentUser, periodId = getActivePeriodId(FIVE_S_PERIOD_TYPE), referenceDate = "") {
+    return getManagedZoneScope(account, periodId, referenceDate).zoneCodes;
+  }
+
   function requireAdminAction(message = "Chỉ admin được thực hiện thao tác này.") {
     if (isAdminAccount(currentUser)) {
       return true;
@@ -7800,6 +7930,8 @@
       formatNumber,
       getActivePeriodId,
       getAllowedAreaIds,
+      getManagedAreaIds,
+      getManagedZoneCodes,
       getAreaResponsibleNameForPeriod,
       getAreasForPeriod,
       getCompletionDateDisplay,
