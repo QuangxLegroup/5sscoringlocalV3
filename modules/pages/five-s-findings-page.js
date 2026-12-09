@@ -790,7 +790,7 @@
     });
     host.querySelector("[data-finding-save]")?.addEventListener("click", () => form.requestSubmit());
     host.querySelectorAll("[data-edit-saved-row], [data-delete-saved-row]").forEach((button) => button.addEventListener("click", async () => {
-      if (view.busy || !canEdit(ctx)) return;
+      if (view.busy) return;
       const record = records.find((item) => item.id === button.dataset.sheetId);
       const deleting = button.hasAttribute("data-delete-saved-row");
       const index = Number(deleting ? button.dataset.deleteSavedRow : button.dataset.editSavedRow);
@@ -1199,11 +1199,6 @@
       const targetRecords = records.filter((item) => resolveAreaId(item, areas) === targetAreaId);
       return [...new Set(targetRecords.flatMap((item) => parseInspectors(item.inspector)))].slice(0, 2);
     };
-    const getMobileAreaDate = (targetAreaId) => {
-      if (!targetAreaId) return "";
-      const targetRecords = records.filter((item) => resolveAreaId(item, areas) === targetAreaId);
-      return targetRecords.find((item) => item.inspectionDate)?.inspectionDate || targetRecords[0]?.inspectionDate || "";
-    };
     const reset = (areaId = "") => {
       view.mobileEdit = null;
       view.mobileDraft = fresh(ctx, periodId, true);
@@ -1216,8 +1211,6 @@
         if (areaInspectors.length) {
           view.mobileDraft.inspector = formatInspectors(areaInspectors[0], areaInspectors[1]);
         }
-        const areaDate = getMobileAreaDate(area.id);
-        if (areaDate) view.mobileDraft.inspectionDate = areaDate;
       }
     };
     if (!view.mobileDraft || view.mobileDraft.periodId !== periodId) reset();
@@ -1226,14 +1219,28 @@
     if (!view._mobDraftCheckedKey || view._mobDraftCheckedKey !== mobileFindingDraftKey) {
       view._mobDraftCheckedKey = mobileFindingDraftKey;
       const mobSavedDraft = window.FormDraftManager?.getDraft(mobileFindingDraftKey);
-      if (mobSavedDraft) {
+      const mobSavedRow = mobSavedDraft?.rows?.[0];
+      const hasMobSavedContent = Boolean(
+        view.mobileEdit || (
+          mobSavedRow && (
+            String(mobSavedRow.problem || "").trim() ||
+            String(mobSavedRow.location || "").trim() ||
+            String(mobSavedRow.countermeasure || "").trim() ||
+            String(mobSavedRow.photoDataUrl || "").trim() ||
+            String(mobSavedRow.afterPhotoDataUrl || "").trim()
+          )
+        )
+      );
+      if (mobSavedDraft && hasMobSavedContent) {
         if (mobSavedDraft.areaId) draft.areaId = mobSavedDraft.areaId;
         if (mobSavedDraft.area) draft.area = mobSavedDraft.area;
         if (mobSavedDraft.inspector) draft.inspector = mobSavedDraft.inspector;
         if (mobSavedDraft.inspectionDate) draft.inspectionDate = mobSavedDraft.inspectionDate;
-        if (mobSavedDraft.rows?.[0]) {
-          draft.rows[0] = { ...draft.rows[0], ...mobSavedDraft.rows[0] };
+        if (mobSavedRow) {
+          draft.rows[0] = { ...draft.rows[0], ...mobSavedRow };
         }
+      } else if (mobSavedDraft && !view.mobileEdit) {
+        window.FormDraftManager?.clearDraft(mobileFindingDraftKey);
       }
     }
     const source = view.mobileEdit && records.find((record) => record.id === view.mobileEdit.id);
@@ -1414,8 +1421,8 @@
       if (form.elements.inspector2 && !form.elements.inspector2.value.trim() && m2) {
         form.elements.inspector2.value = m2;
       }
-      const date = getMobileAreaDate(selectedId) || ctx.todayIsoDate();
-      if (form.elements.inspectionDate) {
+      if (!view.mobileEdit && form.elements.inspectionDate && !String(form.elements.inspectionDate.value || "").trim()) {
+        const date = ctx.todayIsoDate();
         form.elements.inspectionDate.value = displayDate(date);
         const cal = form.querySelector(".findings-date-calendar");
         if (cal) cal.value = date;
@@ -1431,7 +1438,9 @@
     });
     host.querySelectorAll("[data-open-finding]").forEach((button) => button.addEventListener("click", () => {
       if (view.busy) return;
-      const record = monthRecords.find((item) => item.id === button.dataset.openFinding);
+      const record = visibleMonthRecords.find((item) => item.id === button.dataset.openFinding)
+        || allMonthRecords.find((item) => item.id === button.dataset.openFinding)
+        || allRecords.find((item) => item.id === button.dataset.openFinding);
       const index = Number(button.dataset.issueIndex);
       if (!record?.rows[index]) return;
       capture();
@@ -1614,11 +1623,6 @@
       const targetRecords = periodRecords.filter((item) => resolveAreaId(item, areas) === targetAreaId);
       return [...new Set(targetRecords.flatMap((item) => parseInspectors(item.inspector)))].slice(0, 2);
     };
-    const getAreaInspectionDate = (targetAreaId) => {
-      if (!targetAreaId) return "";
-      const targetRecords = periodRecords.filter((item) => resolveAreaId(item, areas) === targetAreaId);
-      return targetRecords.find((item) => item.inspectionDate)?.inspectionDate || targetRecords[0]?.inspectionDate || "";
-    };
     let initN1 = "";
     let initN2 = "";
     if (editing && record?.inspector) {
@@ -1636,7 +1640,7 @@
       initN1 = loggedInInspector || areaInspectors[0] || "";
       initN2 = areaInspectors[1] || "";
     }
-    let initialDate = (editing ? record?.inspectionDate : null) || getAreaInspectionDate(areaId) || ctx.todayIsoDate();
+    let initialDate = (editing ? record?.inspectionDate : null) || ctx.todayIsoDate();
     const originalRow = editing ? clone(record.rows[rowIndex]) : null;
     let pendingPhotoAnnotations = null;
     let pendingAfterPhotoAnnotations = null;
@@ -2172,8 +2176,8 @@
           form.elements.inspector2.value = n2 || "";
         }
       }
-      const date = getAreaInspectionDate(selectedId) || ctx.todayIsoDate();
-      if (form.elements.inspectionDate) {
+      if (form.elements.inspectionDate && !String(form.elements.inspectionDate.value || "").trim()) {
+        const date = ctx.todayIsoDate();
         form.elements.inspectionDate.value = displayDate(date);
         const calendar = form.querySelector(".findings-date-calendar");
         if (calendar) calendar.value = date;

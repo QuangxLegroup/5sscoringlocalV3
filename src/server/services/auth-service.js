@@ -17,7 +17,12 @@ const MULTI_DAY_SCORE_SOURCES = new Set([SCORE_SOURCE_AT5S, SCORE_SOURCE_DEPARTM
 const FIVE_S_PERIOD_TYPE = "5s";
 const SAFETY_PERIOD_TYPE = "safety";
 const LEGACY_PERIOD_TYPE = "both";
+const SAFETY_EVALUATION_MODE_SELF = "self";
 const HIDDEN_SAFETY_ZONE_CODES = new Set(["27"]);
+
+function isSelfSafetyRecord(record) {
+  return String(record?.evaluationMode || "").trim().toLowerCase() === SAFETY_EVALUATION_MODE_SELF;
+}
 const TOKEN_COOKIE_NAME = "legroup_session";
 // Sliding session window: keep users signed in between workdays while the active-session ID
 // still lets a new device or explicit logout revoke the previous session immediately.
@@ -1205,7 +1210,7 @@ class AuthService {
       "updatedAt",
     ]);
     const immutableFields = new Set([
-      "id", "periodId", "areaId", "issueDate", "issueLocation", "issueDay", "issueMonth", "note",
+      "id", "periodId", "areaId", "evaluationMode", "issueDate", "issueLocation", "issueDay", "issueMonth", "note",
       "photoDataUrl", "photoName", "photoAnnotations", "issueCount", "issueType", "issueLevel",
       "issueFoundBy", "employeeCode", "issueItemLabel", "foundChannel", "scorerName", "accountUsername", "createdByAccountId",
     ]);
@@ -1289,6 +1294,10 @@ class AuthService {
     const periodId = String(record?.periodId || "");
     const areaId = String(record?.areaId || "");
     if (!periodId || !areaId) return false;
+    if (isSelfSafetyRecord(record)
+      && this.getSelfSafetyOwnedAreaIds(root, account, periodId, record?.issueDate).has(areaId)) {
+      return true;
+    }
 
     const assignments = getAccountRoleAssignments(root, account, periodId, SAFETY_PERIOD_TYPE);
     const area = assignments.areas.find((item) => item?.id === areaId)
@@ -1438,6 +1447,146 @@ class AuthService {
     }
   }
 
+  isZoneOwnerForSelfSafety(root, account, periodId = "", issueDate = "") {
+    if (!account || isAdminAccount(account) || isViewerAccount(account)) {
+      return false;
+    }
+    const targetSafetyPeriodId = String(periodId || root?.activeSafetyPeriodId || "");
+    const safetyAssignments = getAccountRoleAssignments(root, account, targetSafetyPeriodId, SAFETY_PERIOD_TYPE);
+    if (safetyAssignments.roles.includes(ROLE_ZONE_OWNER)
+      || getAccountRoleForType(account, SAFETY_PERIOD_TYPE) === ROLE_ZONE_OWNER
+      || normalizeAccountRole(account.role) === ROLE_ZONE_OWNER) {
+      return true;
+    }
+    const fiveSPeriodId = this.getFiveSPeriodForSafetyPeriod(root, targetSafetyPeriodId, issueDate);
+    if (fiveSPeriodId) {
+      const fiveSAssignments = getAccountRoleAssignments(root, account, fiveSPeriodId, FIVE_S_PERIOD_TYPE);
+      if (fiveSAssignments.roles.includes(ROLE_ZONE_OWNER)
+        || getAccountRoleForType(account, FIVE_S_PERIOD_TYPE) === ROLE_ZONE_OWNER) {
+        return true;
+      }
+    }
+    return getAccountRoleForType(account, FIVE_S_PERIOD_TYPE) === ROLE_ZONE_OWNER;
+  }
+
+  getSelfSafetyOwnedAreaIds(root, account, periodId = "", issueDate = "") {
+    const targetSafetyPeriodId = String(periodId || root?.activeSafetyPeriodId || "");
+    const safetyAreas = this.getAreasForPeriod(root, targetSafetyPeriodId, SAFETY_PERIOD_TYPE)
+      .filter((area) => area?.id && !HIDDEN_SAFETY_ZONE_CODES.has(String(area.templateCode || area.code || "").trim()));
+    if (!account || isViewerAccount(account)) {
+      return new Set();
+    }
+    if (isAdminAccount(account)) {
+      return new Set(safetyAreas.map((area) => area.id));
+    }
+
+    const collectOwnedForCatalog = (targetPeriodId, catalogType) => {
+      const zoneCodes = new Set();
+      const areaIds = new Set();
+      const allCodes = new Set();
+      if (!targetPeriodId) return { zoneCodes, areaIds, allCodes };
+      const assignments = getAccountRoleAssignments(root, account, targetPeriodId, catalogType);
+      const areas = assignments.areas.length
+        ? assignments.areas
+        : this.getAreasForPeriod(root, targetPeriodId, catalogType);
+      areas.forEach((area) => {
+        const codeKey = String(area?.code || area?.templateCode || "").trim().toLocaleLowerCase("vi");
+        if (codeKey) allCodes.add(codeKey);
+      });
+      const period = collectionValues(root?.periods).find((item) => item?.id === targetPeriodId);
+      const snapshot = period?.settingsSnapshot || {};
+      const periodManagers = [
+        ...collectionValues(catalogType === SAFETY_PERIOD_TYPE ? snapshot.safetyManagers || snapshot.managers : snapshot.managers),
+        ...collectionValues(catalogType === SAFETY_PERIOD_TYPE ? root?.safetyManagers || root?.managers : root?.managers),
+      ];
+      const managerIds = new Set(assignments.managerIds);
+      const isPrimaryZoneOwner = getAccountRoleForType(account, catalogType) === ROLE_ZONE_OWNER
+        || normalizeAccountRole(account.role) === ROLE_ZONE_OWNER;
+      if (isPrimaryZoneOwner && !assignments.managerIds.length) {
+        const primaryManagerId = getAccountPersonId(account, catalogType);
+        const existsAsOtherManager = Boolean(primaryManagerId && periodManagers.some((m) => m?.id === primaryManagerId));
+        if (primaryManagerId && !existsAsOtherManager) {
+          managerIds.add(primaryManagerId);
+        }
+      }
+      const recordMatch = (area) => {
+        if (!area) return;
+        const codeKey = String(area.code || area.templateCode || "").trim().toLocaleLowerCase("vi");
+        if (codeKey) zoneCodes.add(codeKey);
+        if (area.id) areaIds.add(area.id);
+      };
+      let matchedByScorer = false;
+      areas.forEach((area) => {
+        if (area?.scorerId && managerIds.has(area.scorerId)) {
+          matchedByScorer = true;
+          recordMatch(area);
+        }
+      });
+      if (!assignments.managerIds.length && !matchedByScorer && (assignments.roles.includes(ROLE_ZONE_OWNER) || isPrimaryZoneOwner)) {
+        const fallbackIds = new Set(getAccountAreaIds(account, catalogType));
+        areas.forEach((area) => {
+          if (fallbackIds.has(area?.id)
+            || fallbackIds.has(String(area?.code || ""))
+            || fallbackIds.has(`Zone ${area?.code || ""}`)) {
+            recordMatch(area);
+          }
+        });
+      }
+      return { zoneCodes, areaIds, allCodes };
+    };
+
+    const fiveSPeriodId = String(root?.activeFiveSPeriodId || "")
+      || this.getFiveSPeriodForSafetyPeriod(root, targetSafetyPeriodId, issueDate);
+    const fiveSOwned = fiveSPeriodId
+      ? collectOwnedForCatalog(fiveSPeriodId, FIVE_S_PERIOD_TYPE)
+      : { zoneCodes: new Set(), areaIds: new Set(), allCodes: new Set() };
+    const safetyOwned = collectOwnedForCatalog(targetSafetyPeriodId, SAFETY_PERIOD_TYPE);
+
+    const ownedAreaIds = new Set();
+    safetyAreas.forEach((area) => {
+      const codeKey = String(area.code || area.templateCode || "").trim().toLocaleLowerCase("vi");
+      if (codeKey && fiveSOwned.allCodes.has(codeKey)) {
+        // Active 5S catalog is the single canonical source for Zones present in 5S.
+        if (fiveSOwned.zoneCodes.has(codeKey)) {
+          ownedAreaIds.add(area.id);
+        }
+        return;
+      }
+      // AT-only Zones or setups without an active 5S period fall back to Safety catalog.
+      if (safetyOwned.areaIds.has(area.id) || (codeKey && safetyOwned.zoneCodes.has(codeKey))) {
+        ownedAreaIds.add(area.id);
+      }
+    });
+    return ownedAreaIds;
+  }
+
+  assertAdminSelfSafetyWriteAllowed(root, account, command) {
+    const parts = pathParts(command?.path);
+    if (!parts.length && String(command?.operation || "") === "update") {
+      if (!isPlainObject(command.value)) return;
+      Object.entries(command.value).forEach(([childPath, value]) => {
+        this.assertAdminSelfSafetyWriteAllowed(root, account, {
+          operation: value === null ? "remove" : "set",
+          path: childPath,
+          value,
+        });
+      });
+      return;
+    }
+    if (parts[0] !== "safetyRecords") return;
+    const operation = String(command?.operation || "");
+    if (operation === "remove") return;
+    if (parts.length !== 2) return;
+    const existingRecord = valueAtPath(root, command.path);
+    const nextRecord = operation === "update"
+      ? { ...(isPlainObject(existingRecord) ? existingRecord : {}), ...(isPlainObject(command.value) ? command.value : {}) }
+      : command.value;
+    if (!isPlainObject(nextRecord)) return;
+    if (existingRecord && isSelfSafetyRecord(existingRecord) !== isSelfSafetyRecord(nextRecord)) {
+      throw createHttpError("Không thể thay đổi hình thức đánh giá của báo cáo an toàn.", 403);
+    }
+  }
+
   assertSafetyRecordWriteAllowed(root, account, command) {
     if (pathParts(command.path).length !== 2
       || (command.operation === "update" && Object.keys(command.value || {}).some((key) => key.includes("/")))) {
@@ -1508,7 +1657,11 @@ class AuthService {
     if (!isPlainObject(record)) {
       throw createHttpError("Dữ liệu đánh giá an toàn không hợp lệ.", 400);
     }
+    const isSelfMode = isSelfSafetyRecord(existingRecord || record);
     if (operation !== "remove") {
+      if (existingRecord && isSelfSafetyRecord(existingRecord) !== isSelfSafetyRecord(record)) {
+        throw createHttpError("Không thể thay đổi hình thức đánh giá của báo cáo an toàn.", 403);
+      }
       const previousCreatorId = String(existingRecord?.createdByAccountId || "");
       const nextCreatorId = String(record.createdByAccountId || "");
       if ((previousCreatorId && previousCreatorId !== nextCreatorId)
@@ -1516,7 +1669,7 @@ class AuthService {
         throw createHttpError("Không thể thay đổi người tạo báo cáo an toàn.", 403);
       }
       this.assertSafetyResponseAuthor(existingRecord || {}, record, account);
-      if (!existingRecord && !isAdminAccount(account)) {
+      if (!existingRecord && !isAdminAccount(account) && !isSelfMode) {
         const hasInitialCountermeasure = Boolean(
           String(record.improvementContent || "").trim()
           || String(record.afterPhotoDataUrl || "").trim()
@@ -1537,10 +1690,47 @@ class AuthService {
     if (existingRecord) this.assertSafetyPeriodWritable(root, existingRecord);
     this.assertSafetyPeriodWritable(root, record);
 
+    const isZoneOwnerSelfActor = this.isZoneOwnerForSelfSafety(
+      root,
+      account,
+      record?.periodId || existingRecord?.periodId,
+      record?.issueDate || existingRecord?.issueDate,
+    );
+
+    if (operation === "set" && !existingRecord && isSelfMode) {
+      const recordId = String(recordIdFromPath || "");
+      if (String(record.id || "") !== recordId) {
+        throw createHttpError("Dữ liệu đánh giá an toàn không hợp lệ.", 400);
+      }
+      if (!isZoneOwnerSelfActor) {
+        throw createHttpError("Chỉ Quản lý Zone hoặc Admin mới có quyền thêm mới tự đánh giá an toàn.", 403);
+      }
+      const reportableArea = this.getAreasForPeriod(root, record.periodId, SAFETY_PERIOD_TYPE).find((area) => (
+        area?.id === record.areaId
+        && !HIDDEN_SAFETY_ZONE_CODES.has(String(area.templateCode || area.code || "").trim())
+      ));
+      if (!reportableArea) {
+        throw createHttpError("Vui lòng chọn Zone hợp lệ.", 400);
+      }
+      const ownedAreaIds = this.getSelfSafetyOwnedAreaIds(root, account, record.periodId, record.issueDate);
+      if (!ownedAreaIds.has(record.areaId)) {
+        throw createHttpError("Bạn chỉ có quyền tự đánh giá an toàn cho Zone mình quản lý.", 403);
+      }
+      if (!String(record.note || "").trim()) {
+        throw createHttpError("Vui lòng nhập nội dung vấn đề.", 400);
+      }
+      const ownerUsername = String(record.accountUsername || "").trim();
+      if (!ownerUsername || !sameNormalizedText(ownerUsername, account.username)) {
+        throw createHttpError("Bạn không có quyền ghi đánh giá an toàn cho tài khoản khác.", 403);
+      }
+      return;
+    }
+
     const safetyAssignments = getAccountRoleAssignments(root, account, record?.periodId || existingRecord?.periodId, SAFETY_PERIOD_TYPE);
     const isDepartmentHeadOnlyScope = safetyAssignments.hasDepartmentHead
       && !safetyAssignments.hasAt5s
-      && !safetyAssignments.roles.includes(ROLE_ASSESSOR_SAFETY);
+      && !safetyAssignments.roles.includes(ROLE_ASSESSOR_SAFETY)
+      && !(isSelfMode && isZoneOwnerSelfActor);
     if (isDepartmentHeadOnlyScope) {
       if (existingRecord) this.assertDepartmentHeadSafetyScope(root, account, existingRecord);
       this.assertDepartmentHeadSafetyScope(root, account, record);
@@ -1622,6 +1812,20 @@ class AuthService {
     recordsToCheck.forEach((candidate) => {
       const periodId = String(candidate.periodId || "");
       const areaId = String(candidate.areaId || "");
+      if (isSelfSafetyRecord(candidate) && this.isZoneOwnerForSelfSafety(root, account, periodId, candidate.issueDate)) {
+        const reportableArea = this.getAreasForPeriod(root, periodId, SAFETY_PERIOD_TYPE).find((area) => (
+          area?.id === areaId
+          && !HIDDEN_SAFETY_ZONE_CODES.has(String(area.templateCode || area.code || "").trim())
+        ));
+        if (!reportableArea) {
+          throw createHttpError("Vui lòng chọn Zone hợp lệ.", 400);
+        }
+        const ownedAreaIds = this.getSelfSafetyOwnedAreaIds(root, account, periodId, candidate.issueDate);
+        if (!ownedAreaIds.has(areaId)) {
+          throw createHttpError("Bạn chỉ có quyền tự đánh giá an toàn cho Zone mình quản lý.", 403);
+        }
+        return;
+      }
       const candidateAssignments = getAccountRoleAssignments(root, account, periodId, SAFETY_PERIOD_TYPE);
       if (candidateAssignments.hasDepartmentHead && !candidateAssignments.hasAt5s && !candidateAssignments.roles.includes(ROLE_ASSESSOR_SAFETY)) {
         this.assertDepartmentHeadSafetyScope(root, account, candidate);
@@ -1735,6 +1939,10 @@ class AuthService {
 
     if ((existingRecord || legacyRecord) && !this.isRecordOwnedByAccount(root, record, account, SAFETY_PERIOD_TYPE)) {
       throw createHttpError("Bạn chỉ được xóa đánh giá an toàn của mình.", 403);
+    }
+
+    if (isSelfSafetyRecord(record) && this.isZoneOwnerForSelfSafety(root, account, record.periodId, record.issueDate)) {
+      return;
     }
 
     const allowedAreaIds = this.getAllowedAreaIds(root, account, record.periodId, SAFETY_PERIOD_TYPE);
@@ -1985,6 +2193,7 @@ class AuthService {
       throw createHttpError("Bạn cần đăng nhập.", 401);
     }
     if (isAdminAccount(account)) {
+      this.assertAdminSelfSafetyWriteAllowed(root, account, command);
       return;
     }
     if (isViewerAccount(account)) {

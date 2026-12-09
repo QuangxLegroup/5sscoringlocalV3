@@ -124,6 +124,7 @@
       navButton({ icon: "📝", label: "Vấn đề 5S", title: "Vấn đề 5S", tab: "five-s-findings" }),
       navButton({ icon: "📋", label: "Phiếu theo zone", title: "Xem phiếu 5S theo zone", tab: "score-sheets", classes: "admin-only" }),
       navButton({ icon: "🛡️", label: "Đánh giá AT", title: "Đánh giá an toàn", report: "assessment", classes: "safety-access-only" }),
+      navButton({ icon: "📝", label: "Tự đánh giá AT", title: "Tự đánh giá an toàn", report: "self-assessment", classes: "safety-access-only" }),
       navButton({ icon: "⚠️", label: "Nhận diện", title: "Tổng hợp nhận diện nguy cơ mất an toàn", report: "identification", classes: "admin-only" }),
       navButton({ icon: "🏭", label: "Nguy cơ NM", title: "Tổng hợp nguy cơ mất an toàn nhà máy", report: "factory", classes: "admin-only" }),
       navButton({ icon: "📈", label: "Thống kê AT", title: "Thống kê an toàn", tab: "issue-stats", classes: "admin-only" }),

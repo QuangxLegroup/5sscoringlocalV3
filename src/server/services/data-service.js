@@ -15,28 +15,120 @@ const PHOTO_CONTENT_TYPES = {
 };
 const PHOTO_FILE_EXTENSIONS = new Set(Object.keys(PHOTO_CONTENT_TYPES).map((extension) => `.${extension}`));
 const HISTORY_RETENTION_MONTHS = 12;
-const AUDIT_EXCLUDED_ROOT_KEYS = new Set(["history", "version"]);
+const AUDIT_EXCLUDED_ROOT_KEYS = new Set(["history", "version", "deletedSafetyRecords"]);
 const AUDIT_CATEGORY_BY_COLLECTION = new Map([
   ["safetyRecords", "safety"], ["deletedSafetyRecords", "safety"],
   ["fiveSFindings", "fiveSFindings"], ["scores", "fiveSScoring"], ["accounts", "accounts"],
 ]);
+const FIVE_S_ITEMS_BY_ID = Object.freeze({
+  a1: { code: "A1", name: "Đường đi bộ" },
+  a2: { code: "A2", name: "Cây nước" },
+  a3: { code: "A3", name: "Khu vực rửa tay, nhà vệ sinh" },
+  b1: { code: "B1", name: "Khu để dầu, hóa chất, sơn (các loại dd hóa chất)" },
+  b2: { code: "B2", name: "Hàng lưu kho, hàng lỗi" },
+  b3: { code: "B3", name: "Nơi để vật tư, vật liệu, găng tay, giẻ lau" },
+  c1: { code: "C1", name: "Nơi làm việc" },
+  c2: { code: "C2", name: "Thiết bị máy móc sản xuất" },
+  c3: { code: "C3", name: "Bàn thao tác" },
+  c4: { code: "C4", name: "Nơi để đồ giá, Jig, tủ dụng cụ" },
+  c5: { code: "C5", name: "Bảng quản lý trong dây chuyền" },
+  d1: { code: "D1", name: "Khu vực nghỉ" },
+  d2: { code: "D2", name: "Bàn quản lý (GL)" },
+  d3: { code: "D3", name: "Khu để tư liệu, tài liệu" },
+  e1: { code: "E1", name: "Tự giác của tổ viên" },
+  e2: { code: "E2", name: "Tự giác của người giám sát" },
+});
+const FIVE_S_CRITERIA_LABELS = Object.freeze({
+  "phan-loai": "Phân loại",
+  "sap-xep": "Sắp xếp",
+  "lau-don": "Lau dọn",
+  diem: "Điểm",
+  sort: "Phân loại",
+  "set-in-order": "Sắp xếp",
+  set_in_order: "Sắp xếp",
+  shine: "Lau dọn",
+  standardize: "Săn sóc",
+  sustain: "Sẵn sàng",
+});
+const SCORE_SOURCE_LABELS = Object.freeze({
+  assessor: "Assessor chấm",
+  self: "Quản lý Zone tự đánh giá",
+  at5s: "Ban AT - 5S chấm",
+  departmentHead: "Trưởng phòng chấm",
+});
+const AUDIT_ISSUE_STATUS_LABELS = Object.freeze({
+  open: "Chưa xử lý",
+  in_progress: "Đang xử lý",
+  closed: "Đã xử lý",
+  overdue: "Quá hạn",
+});
+const AUDIT_STOP6_LABELS = Object.freeze({
+  "1": "1-Kẹp,kẹt",
+  "2": "2-Vật nặng",
+  "3": "3-Xe cộ",
+  "4": "4-Rơi,ngã",
+  "5": "5-Điện giật",
+  "6": "6-Cháy nổ",
+  "7": "7-Loại khác",
+});
+const AUDIT_FOUND_CHANNEL_LABELS = Object.freeze({
+  worker: "Công nhân",
+  "department-head": "Trưởng bộ phận",
+  assessor: "Assessor",
+  at5s: "Ban AT - 5S",
+});
 const AUDIT_FIELD_LABELS = {
-  accessTypes: "Phạm vi quyền", actionOwner: "Người phụ trách", active: "Trạng thái tài khoản", afterPhotoDataUrl: "Ảnh sau xử lý",
+  accessTypes: "Phạm vi quyền", actionOwner: "Người phụ trách", actionPlan: "Kế hoạch đối sách",
+  active: "Trạng thái tài khoản", afterPhotoAnnotations: "Nét khoanh ảnh sau xử lý", afterPhotoDataUrl: "Ảnh sau xử lý",
   activeFiveSPeriodId: "Kỳ 5S đang mở", activeSafetyPeriodId: "Kỳ an toàn đang mở", activePeriodId: "Kỳ đang mở",
-  areaId: "Zone", areaIds: "Zone được phân công", areaCode: "Mã Zone", scorerId: "Quản lý Zone", scorerName: "Quản lý Zone", assessorId: "Assessor",
-  assessorName: "Assessor", assessors: "Assessor", at5sMemberId: "Thành viên Ban AT - 5S",
-  completionDate: "Ngày hoàn thành", countermeasure: "Biện pháp khắc phục", departmentHead: "Trưởng phòng",
-  departmentHeadEmployeeCode: "Mã nhân viên trưởng phòng", dueDate: "Hạn xử lý", employeeCode: "Mã nhân viên",
-  issueDate: "Ngày phát hiện", issueLocation: "Zone", managerId: "Quản lý Zone", managerName: "Quản lý Zone",
-  managers: "Quản lý Zone", name: "Tên", note: "Nội dung", permissions: "Quyền tài khoản", progress: "Tiến độ",
-  role: "Vai trò", rolesByType: "Vai trò theo mục", safetyManagers: "Quản lý Zone an toàn",
-  safetyAssessors: "Assessor an toàn", score: "Điểm", scoreSource: "Loại phiếu", status: "Trạng thái",
-  fiveS: "Hạng mục 5S", problem: "Vấn đề phát hiện", location: "Vị trí", photoDataUrl: "Ảnh hiện trường",
-  afterPhotoName: "Tên ảnh sau xử lý", photoName: "Tên ảnh hiện trường", zoneId: "Zone",
+  adminNote: "Ghi chú quản trị", annotations: "Nét khoanh trên ảnh",
+  archived: "Khóa kỳ đánh giá", area: "Zone", areaId: "Zone", areaIds: "Zone được phân công", areaCode: "Mã Zone",
+  assessorIds: "Danh sách người đánh giá", assessorId: "Người đánh giá", assessorName: "Người đánh giá", assessors: "Người đánh giá",
+  at5sMemberId: "Thành viên Ban AT - 5S", benchmark: "Mức chuẩn mục tiêu 5S", body: "Nội dung chi tiết",
+  checker: "Người kiểm tra", checkerDepartment: "Bộ phận người kiểm tra", checkerTitle: "Chức danh người kiểm tra",
+  code: "Mã Zone", completedDate: "Ngày hoàn thành thực tế", completionDate: "Ngày hoàn thành",
+  completionLevelConfirm: "Xác nhận cấp độ sau xử lý", completionStop6Confirm: "Xác nhận STOP 6 sau xử lý",
+  countermeasure: "Biện pháp khắc phục", countermeasureDate: "Ngày xử lý biện pháp khắc phục",
+  countermeasureUpdatedAt: "Thời điểm cập nhật biện pháp khắc phục", countermeasureUpdatedBy: "Tài khoản cập nhật biện pháp khắc phục",
+  createdBy: "Người tạo", createdByAccountId: "Tài khoản tạo",
+  criterionId: "Tiêu chí chấm", department: "Bộ phận", departmentHead: "Trưởng phòng",
+  departmentHeadName: "Tên trưởng phòng", departmentHeadEmployeeCode: "Mã nhân viên trưởng phòng",
+  displayName: "Tên hiển thị", dueDate: "Hạn xử lý", email: "Email", emails: "Danh sách Email",
+  employeeCode: "Mã nhân viên", evaluationMode: "Hình thức đánh giá", fiveS: "Hạng mục 5S", fiveSAreaIds: "Zone 5S được phân công",
+  fiveSAssessorId: "Người đánh giá 5S", fiveSScorerId: "Quản lý Zone 5S", foundChannel: "Nguồn phát hiện",
+  highlight: "Đánh dấu nổi bật", hint: "Gợi ý", imageUrl: "Ảnh hướng dẫn", images: "Danh sách ảnh",
+  improvementContent: "Nội dung cải tiến / xử lý", improvementResponseAt: "Thời điểm phản hồi cải tiến",
+  improvementResponseBy: "Tài khoản phản hồi cải tiến", inspectionDate: "Ngày kiểm tra", inspector: "Người kiểm tra",
+  instruction: "Hướng dẫn báo cáo", intro: "Giới thiệu",
+  issueCount: "Số lần phát hiện", issueDate: "Ngày phát hiện", issueDay: "Ngày trong tháng phát hiện",
+  issueFoundBy: "Người phát hiện", issueItemLabel: "Hạng mục", issueLevel: "Cấp độ rủi ro",
+  issueLocation: "Zone", issueMonth: "Tháng phát hiện", issueStatus: "Tình trạng",
+  issueType: "Phân loại STOP 6", itemId: "Hạng mục 5S", label: "Nhãn hiển thị", location: "Vị trí",
+  managerId: "Quản lý Zone", managerName: "Quản lý Zone", managers: "Quản lý Zone", month: "Tháng",
+  name: "Tên", note: "Nội dung", order: "Thứ tự hiển thị", owner: "Người phụ trách",
+  performer: "Người thực hiện", performerTitle: "Chức danh người thực hiện",
+  permissions: "Quyền tài khoản", photoAnnotations: "Nét khoanh ảnh hiện trường", photoDataUrl: "Ảnh hiện trường",
+  problem: "Vấn đề phát hiện", progress: "Tiến độ", reason: "Lý do", reportDate: "Ngày báo cáo",
+  responsibleName: "Người phụ trách Zone", role: "Vai trò", rolesByType: "Vai trò theo mục",
+  safetyAreaIds: "Zone an toàn được phân công", safetyAssessorId: "Người đánh giá an toàn",
+  safetyAssessors: "Người đánh giá an toàn", safetyManagers: "Quản lý Zone an toàn",
+  safetyScorerId: "Quản lý Zone an toàn", safetyTarget: "Mục tiêu an toàn",
+  score: "Điểm", scoreDate: "Ngày chấm", scoreSource: "Loại phiếu",
+  scorerId: "Quản lý Zone", scorerName: "Quản lý Zone", shift: "Ca làm việc",
+  status: "Trạng thái", steps: "Các bước hướng dẫn", summaryGroup: "Nhóm bộ phận",
+  templateCode: "Mã mẫu Zone", title: "Tiêu đề", type: "Loại kỳ đánh giá",
+  updatedBy: "Tài khoản cập nhật", username: "Tên đăng nhập",
+  afterPhotoName: "Tên ảnh sau xử lý", photoName: "Tên ảnh hiện trường",
+  year: "Năm", zoneCodes: "Danh sách mã Zone", zoneId: "Zone",
 };
 const AUDIT_IGNORED_FIELDS = new Set([
-  "updatedAt", "createdAt", "lastUpdatedAt", "passwordHash", "passwordSalt", "password", "token",
+  "id", "periodId", "updatedAt", "createdAt", "lastUpdatedAt", "updatedBy", "createdBy",
+  "createdByAccountId", "countermeasureUpdatedBy", "countermeasureUpdatedAt",
+  "passwordHash", "passwordSalt", "password", "token",
   "activeSessionId", "sessionId", "sessionStartedAt", "sessionLastChangedAt", "thumbnailDataUrl",
+  "accountUsername", "improvementResponseBy", "improvementResponseAt", "improvementResponsePreviousStatus",
+  "photoAnnotationsByRow", "rowsShape", "sourceScoreId", "deletedAt", "deletedBy",
+  "issueDateIsCustom", "reportDateIsCustom",
 ]);
 
 function clone(value) {
@@ -369,34 +461,141 @@ function auditSectionForPath(collection, path) {
   return auditPathLabel(path);
 }
 
-function auditDisplayValue(value, field, root) {
-  if (value === null || value === undefined || value === "") return "(trống)";
-  if (field === "photoDataUrl" || field === "afterPhotoDataUrl" || field === "photoName" || field === "afterPhotoName") return "Có ảnh";
-  if (field === "photoAnnotations" || field === "afterPhotoAnnotations") return `${Array.isArray(value) ? value.length : 0} nét khoanh`;
-  const areas = [
+function resolveAllAuditAreas(root) {
+  return [
     ...recordEntries(root?.areas),
     ...recordEntries(root?.safetyAreas),
     ...recordEntries(root?.periods).flatMap(([, period]) => [
       ...recordEntries(period?.settingsSnapshot?.areas),
       ...recordEntries(period?.settingsSnapshot?.safetyAreas),
     ]),
-  ].map(([, area]) => area);
+  ].map(([, area]) => area).filter(Boolean);
+}
+
+function resolveAllAuditPeople(root) {
+  return [
+    ...recordEntries(root?.managers),
+    ...recordEntries(root?.safetyManagers),
+    ...recordEntries(root?.assessors),
+    ...recordEntries(root?.safetyAssessors),
+    ...recordEntries(root?.at5sMembers),
+    ...recordEntries(root?.periods).flatMap(([, period]) => [
+      ...recordEntries(period?.settingsSnapshot?.managers),
+      ...recordEntries(period?.settingsSnapshot?.safetyManagers),
+      ...recordEntries(period?.settingsSnapshot?.assessors),
+      ...recordEntries(period?.settingsSnapshot?.safetyAssessors),
+      ...recordEntries(period?.settingsSnapshot?.at5sMembers),
+    ]),
+  ].map(([, person]) => person).filter(Boolean);
+}
+
+function resolveAuditZoneMeta(root, record, fallbackRoot = null) {
+  const periodId = String(record?.periodId || "");
+  const period = recordById(root?.periods, periodId) || recordById(fallbackRoot?.periods, periodId);
+  const candidateAreas = [
+    ...recordEntries(period?.settingsSnapshot?.areas).map(([, a]) => a),
+    ...recordEntries(period?.settingsSnapshot?.safetyAreas).map(([, a]) => a),
+    ...resolveAllAuditAreas(root),
+    ...(fallbackRoot ? resolveAllAuditAreas(fallbackRoot) : []),
+  ].filter(Boolean);
+  const zoneId = String(record?.areaId || record?.zoneId || record?.area?.id || "").trim();
+  const rawAreaText = String(record?.areaCode || record?.issueLocation || (typeof record?.area === "string" ? record.area : "") || "").trim();
+  const rawCode = rawAreaText.replace(/^zone\s*/i, "").trim();
+  const area = candidateAreas.find((item) => (zoneId && String(item?.id || "") === zoneId) || (rawCode && String(item?.code || "") === rawCode)) || null;
+  const code = String(area?.code || rawCode || "").trim();
+  const label = code ? (/^zone\s+/i.test(code) ? code : `Zone ${code}`) : "";
+  const people = [...resolveAllAuditPeople(root), ...(fallbackRoot ? resolveAllAuditPeople(fallbackRoot) : [])];
+  const manager = area?.scorerId ? people.find((p) => String(p?.id || "") === String(area.scorerId)) : null;
+  const zoneManager = String(area?.scorerName || manager?.name || "").trim();
+  const departmentHead = String(area?.departmentHead || "").trim();
+  return { code, label, name: String(area?.name || "").trim(), zoneManager, departmentHead };
+}
+
+function resolveFiveSItemMeta(itemId, criterionId) {
+  const cleanItemKey = String(itemId || "").trim().toLowerCase().replace(/^item-/, "").replace(/[()]/g, "");
+  const itemMatch = FIVE_S_ITEMS_BY_ID[cleanItemKey] || null;
+  const itemCode = itemMatch?.code || (cleanItemKey ? cleanItemKey.toUpperCase() : "");
+  const itemName = itemMatch?.name || "";
+  const cleanCritKey = String(criterionId || "").trim().toLowerCase();
+  const criterionLabel = FIVE_S_CRITERIA_LABELS[cleanCritKey] || (criterionId ? normalizeAuditPathPart(criterionId) : "");
+  let itemSummary = "";
+  if (itemCode && itemName) {
+    itemSummary = criterionLabel && criterionLabel !== "Điểm"
+      ? `${itemCode} ${itemName}, ${criterionLabel}`
+      : `${itemCode} ${itemName}`;
+  } else {
+    itemSummary = [itemCode, itemName, criterionLabel].filter(Boolean).join(", ");
+  }
+  return { itemId: cleanItemKey, itemCode, itemName, criterionId: cleanCritKey, criterionLabel, itemSummary };
+}
+
+function formatIsoDateVi(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").trim());
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value || "").trim();
+}
+
+function isAuditEmptyPrimitive(value) {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (Array.isArray(value)) return value.length === 0;
+  if (isPlainObject(value)) return Object.keys(value).length === 0;
+  return false;
+}
+
+function isTechnicalRecordId(value) {
+  return /^(?:finding|safety|score|account|sheet|history|server-audit|row|issue|area|manager|assessor|period)-[a-z0-9_-]{4,}$/i.test(String(value || "").trim());
+}
+
+function hasAuditFindingRowContent(row) {
+  if (!isPlainObject(row)) return false;
+  const textFields = ["location", "problem", "fiveS", "shift", "countermeasure", "owner", "dueDate", "photoDataUrl", "afterPhotoDataUrl"];
+  if (textFields.some((key) => String(row[key] || "").trim() !== "")) return true;
+  const progress = String(row.progress ?? "").trim();
+  return progress !== "" && progress !== "0";
+}
+
+function auditDisplayValue(value, field, root) {
+  if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) return "(trống)";
+  if (field === "photoDataUrl" || field === "afterPhotoDataUrl" || field === "photoName" || field === "afterPhotoName") return "Có ảnh";
+  if (field === "photoAnnotations" || field === "afterPhotoAnnotations") return `${Array.isArray(value) ? value.length : 0} nét khoanh`;
+  const areas = resolveAllAuditAreas(root);
   if (["areaId", "zoneId"].includes(field)) {
     const match = areas.find((area) => String(area?.id || "") === String(value));
     if (match?.code) return `Zone ${match.code}${match.name ? ` · ${match.name}` : ""}`;
   }
-  if (["managerId", "scorerId", "assessorId", "at5sMemberId"].includes(field)) {
-    const people = [
-      ...recordEntries(root?.managers), ...recordEntries(root?.safetyManagers), ...recordEntries(root?.assessors),
-      ...recordEntries(root?.safetyAssessors), ...recordEntries(root?.at5sMembers),
-      ...recordEntries(root?.periods).flatMap(([, period]) => [
-        ...recordEntries(period?.settingsSnapshot?.managers), ...recordEntries(period?.settingsSnapshot?.safetyManagers),
-        ...recordEntries(period?.settingsSnapshot?.assessors), ...recordEntries(period?.settingsSnapshot?.safetyAssessors),
-        ...recordEntries(period?.settingsSnapshot?.at5sMembers),
-      ]),
-    ].map(([, person]) => person);
+  if (["issueLocation", "area"].includes(field) && typeof value === "string") {
+    const trimmed = value.trim();
+    const match = areas.find((area) => String(area?.id || "") === trimmed || String(area?.code || "") === trimmed.replace(/^zone\s*/i, "").trim());
+    if (match?.code) return `Zone ${match.code}`;
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) return `Zone ${trimmed}`;
+  }
+  if (["managerId", "scorerId", "assessorId", "at5sMemberId", "fiveSScorerId", "fiveSAssessorId", "safetyScorerId", "safetyAssessorId"].includes(field)) {
+    const people = resolveAllAuditPeople(root);
     const person = people.find((item) => String(item?.id || "") === String(value));
     if (person?.name) return `${person.name}${person.employeeCode ? ` · ${person.employeeCode}` : ""}`;
+  }
+  if (["createdByAccountId", "countermeasureUpdatedBy", "improvementResponseBy", "updatedBy", "accountId"].includes(field)
+    || (typeof value === "string" && /^account-[a-z0-9_-]+$/i.test(value.trim()))) {
+    const accounts = recordEntries(root?.accounts).map(([, account]) => account).filter(Boolean);
+    const matched = accounts.find((acc) => String(acc?.id || "") === String(value).trim() || String(acc?.username || "") === String(value).trim());
+    if (matched) {
+      const displayName = String(matched.displayName || matched.name || matched.username || "").trim();
+      return matched.username && displayName !== matched.username ? `${displayName} (@${matched.username})` : displayName;
+    }
+  }
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value.trim())) {
+    const parsedDate = new Date(value.trim());
+    if (!Number.isNaN(parsedDate.getTime())) {
+      return parsedDate.toLocaleString("vi-VN", {
+        hour12: false,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    }
   }
   if (field === "areaIds" || field === "safetyAreaIds" || field === "fiveSAreaIds") {
     const ids = Array.isArray(value) ? value : [value];
@@ -417,6 +616,42 @@ function auditDisplayValue(value, field, root) {
   if (field === "rolesByType" && isPlainObject(value)) {
     return Object.entries(value).map(([type, role]) => `${type === "safety" ? "AT" : "5S"}: ${auditDisplayValue(role, "role", root)}`).join("; ");
   }
+  if (field === "scoreSource") {
+    return SCORE_SOURCE_LABELS[normalizeScoreSource(value)] || String(value);
+  }
+  if (field === "itemId") {
+    const meta = resolveFiveSItemMeta(value, "");
+    return meta.itemCode && meta.itemName ? `${meta.itemCode} - ${meta.itemName}` : String(value);
+  }
+  if (field === "criterionId") {
+    return resolveFiveSItemMeta("", value).criterionLabel || String(value);
+  }
+  if (field === "fiveS") {
+    const meta = resolveFiveSItemMeta(String(value).split(/[\s-]+/)[0], "");
+    return meta.itemCode && meta.itemName ? `${meta.itemCode} - ${meta.itemName}` : String(value);
+  }
+  if (field === "issueStatus") {
+    const key = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    return AUDIT_ISSUE_STATUS_LABELS[key] || String(value);
+  }
+  if (field === "issueLevel" || field === "completionLevelConfirm") {
+    const upper = String(value || "").trim().toUpperCase();
+    if (["A", "B", "C"].includes(upper)) return `Cấp độ ${upper}`;
+  }
+  if (field === "issueType" || field === "completionStop6Confirm") {
+    const raw = String(value || "").trim();
+    if (AUDIT_STOP6_LABELS[raw]) return AUDIT_STOP6_LABELS[raw];
+  }
+  if (field === "foundChannel") {
+    const normalized = String(value || "").trim().toLowerCase().replace(/[\s_]+/g, "-");
+    if (AUDIT_FOUND_CHANNEL_LABELS[normalized]) return AUDIT_FOUND_CHANNEL_LABELS[normalized];
+  }
+  if (field === "evaluationMode") {
+    return String(value || "").trim().toLowerCase() === "self" ? "Tự đánh giá an toàn" : "Đánh giá an toàn";
+  }
+  if (field === "progress" && /^\d+(?:\.\d+)?$/.test(String(value).trim())) {
+    return `${String(value).trim()}%`;
+  }
   if (typeof value === "boolean") return value ? "Có" : "Không";
   if (Array.isArray(value)) {
     const names = value.map((item) => item && typeof item === "object" ? (item.name || item.code || item.label || item.id || "") : item).filter(Boolean);
@@ -430,15 +665,158 @@ function auditDisplayValue(value, field, root) {
   return text.length > 240 ? `${text.slice(0, 237)}...` : text;
 }
 
-function auditRecordTarget(root, collection, record, recordId) {
-  const zoneId = String(record?.areaId || record?.zoneId || record?.area?.id || "");
-  const areas = [...recordEntries(root?.areas), ...recordEntries(root?.safetyAreas)].map(([, area]) => area);
-  const zone = areas.find((area) => String(area?.id || "") === zoneId || String(area?.code || "") === String(record?.areaCode || ""));
-  const zoneLabel = zone?.code ? `Zone ${zone.code}` : record?.areaCode ? `Zone ${record.areaCode}` : "";
-  const subject = String(record?.problem || record?.note || record?.name || record?.employeeCode || record?.username || record?.code || recordId || "").trim();
-  if (zoneLabel && subject) return `${zoneLabel} · ${subject.slice(0, 120)}`;
+function auditRecordTarget(root, collection, record, recordId, fallbackRoot = null) {
+  const zoneMeta = resolveAuditZoneMeta(root, record, fallbackRoot);
+  const zoneLabel = zoneMeta.label;
+  if (collection === "scores" && record) {
+    const itemMeta = resolveFiveSItemMeta(record.itemId, record.criterionId);
+    const sourceLabel = SCORE_SOURCE_LABELS[normalizeScoreSource(record.scoreSource)] || "";
+    const datePart = record.scoreDate ? ` (${formatIsoDateVi(record.scoreDate)})` : "";
+    return [zoneLabel, itemMeta.itemSummary, sourceLabel ? `${sourceLabel}${datePart}` : ""].filter(Boolean).join(" · ") || "Chấm điểm 5S";
+  }
+  let subject = "";
+  if (collection === "fiveSFindings") {
+    const rows = Array.isArray(record?.rows) ? record.rows : Object.values(record?.rows || {});
+    const meaningfulRow = rows.find(hasAuditFindingRowContent) || null;
+    subject = String(record?.problem || meaningfulRow?.problem || record?.location || meaningfulRow?.location || "").trim();
+    if (!subject) subject = "Phiếu vấn đề 5S";
+  } else {
+    const candidate = String(
+      record?.problem || record?.note || record?.displayName || record?.name
+      || record?.employeeCode || record?.username || record?.code || "",
+    ).trim();
+    subject = candidate || (!isTechnicalRecordId(recordId) ? String(recordId || "").trim() : "");
+  }
+  if (zoneLabel && subject && subject.toLowerCase() !== zoneLabel.toLowerCase()) return `${zoneLabel} · ${subject.slice(0, 120)}`;
   if (zoneLabel) return zoneLabel;
-  return subject || collection;
+  return subject || auditSectionForPath(collection, collection);
+}
+
+function formatServerScoreDisplay(scoreRecord) {
+  if (!isPlainObject(scoreRecord)) return "";
+  if (scoreRecord.status === "crossed") return "Gạch chéo (Không áp dụng)";
+  if (scoreRecord.score === null || scoreRecord.score === undefined || scoreRecord.score === "") return "";
+  const numeric = Number(scoreRecord.score);
+  return Number.isFinite(numeric) ? `${numeric} điểm` : String(scoreRecord.score);
+}
+
+function buildScoreAuditChanges(beforeScore, afterScore, currentRoot, nextRoot, timestamp, operationId, fallbackId = "") {
+  const refScore = afterScore || beforeScore;
+  if (!isPlainObject(refScore)) return [];
+  const zoneMeta = resolveAuditZoneMeta(nextRoot, refScore, currentRoot);
+  const itemMeta = resolveFiveSItemMeta(refScore.itemId, refScore.criterionId);
+  const normalizedSource = normalizeScoreSource(refScore.scoreSource);
+  const scoreSourceLabel = SCORE_SOURCE_LABELS[normalizedSource] || "Assessor chấm";
+  const scoreDate = normalizeScoreDateForSource(refScore.scoreDate, normalizedSource);
+  const dateDisplay = scoreDate ? formatIsoDateVi(scoreDate) : "";
+  const target = [
+    zoneMeta.label,
+    itemMeta.itemSummary,
+    scoreSourceLabel + (dateDisplay ? ` (${dateDisplay})` : ""),
+  ].filter(Boolean).join(" · ") || "Chấm điểm 5S";
+  const appliedPeriodId = String(refScore.periodId || nextRoot?.activeFiveSPeriodId || currentRoot?.activeFiveSPeriodId || "");
+  const sharedMeta = {
+    category: "fiveSScoring",
+    section: "Chấm điểm 5S",
+    target,
+    scope: "5s",
+    periodId: appliedPeriodId,
+    timestamp,
+    operationId,
+    recordId: String(refScore.id || fallbackId || ""),
+    zone: zoneMeta.label,
+    zoneCode: zoneMeta.code,
+    zoneManager: zoneMeta.zoneManager,
+    departmentHead: zoneMeta.departmentHead,
+    itemId: itemMeta.itemId,
+    itemCode: itemMeta.itemCode,
+    itemName: itemMeta.itemName,
+    criterionId: itemMeta.criterionId,
+    criterionLabel: itemMeta.criterionLabel,
+    itemSummary: itemMeta.itemSummary,
+    scoreSource: normalizedSource,
+    scoreSourceLabel,
+    scoreDate,
+  };
+
+  const results = [];
+  const beforeScoreText = formatServerScoreDisplay(beforeScore);
+  const afterScoreText = formatServerScoreDisplay(afterScore);
+  if (beforeScoreText !== afterScoreText) {
+    const action = !beforeScoreText ? "Thêm" : !afterScoreText ? "Xóa" : "Sửa";
+    const placeText = [zoneMeta.label, itemMeta.itemSummary].filter(Boolean).join(" — ");
+    const summary = action === "Thêm"
+      ? `Chấm mới điểm 5S (${placeText}): ${afterScoreText}`
+      : action === "Xóa"
+        ? `Xóa điểm 5S (${placeText}): bỏ mức ${beforeScoreText}`
+        : `Sửa điểm 5S (${placeText}): ${beforeScoreText} → ${afterScoreText}`;
+    results.push({
+      ...sharedMeta,
+      action,
+      label: "Điểm",
+      before: beforeScoreText || "Chưa chấm",
+      after: afterScoreText || "Đã xóa điểm",
+      summary,
+    });
+  }
+
+  const beforeNote = String(beforeScore?.note || "").trim();
+  const afterNote = String(afterScore?.note || "").trim();
+  if (beforeNote !== afterNote) {
+    const action = !beforeNote ? "Thêm" : !afterNote ? "Xóa" : "Sửa";
+    results.push({
+      ...sharedMeta,
+      action,
+      label: "Ghi chú",
+      before: beforeNote || "(trống)",
+      after: afterNote || "Đã xóa",
+      summary: `${action} ghi chú điểm 5S (${[zoneMeta.label, itemMeta.itemSummary].filter(Boolean).join(" — ")})`,
+    });
+  }
+
+  const beforePhoto = String(beforeScore?.photoDataUrl || "").trim();
+  const afterPhoto = String(afterScore?.photoDataUrl || "").trim();
+  if (beforePhoto !== afterPhoto) {
+    const action = !beforePhoto ? "Thêm" : !afterPhoto ? "Xóa" : "Sửa";
+    results.push({
+      ...sharedMeta,
+      action,
+      label: "Ảnh minh họa",
+      before: beforePhoto ? "Có ảnh" : "Không có ảnh",
+      after: afterPhoto ? "Có ảnh" : "Đã xóa ảnh",
+      summary: `${action} ảnh minh họa điểm 5S (${[zoneMeta.label, itemMeta.itemSummary].filter(Boolean).join(" — ")})`,
+    });
+  }
+
+  const beforeAfterPhoto = String(beforeScore?.afterPhotoDataUrl || "").trim();
+  const afterAfterPhoto = String(afterScore?.afterPhotoDataUrl || "").trim();
+  if (beforeAfterPhoto !== afterAfterPhoto) {
+    const action = !beforeAfterPhoto ? "Thêm" : !afterAfterPhoto ? "Xóa" : "Sửa";
+    results.push({
+      ...sharedMeta,
+      action,
+      label: "Ảnh sau xử lý",
+      before: beforeAfterPhoto ? "Có ảnh" : "Không có ảnh",
+      after: afterAfterPhoto ? "Có ảnh" : "Đã xóa ảnh",
+      summary: `${action} ảnh sau xử lý điểm 5S (${[zoneMeta.label, itemMeta.itemSummary].filter(Boolean).join(" — ")})`,
+    });
+  }
+
+  const beforeImprovement = String(beforeScore?.improvementContent || "").trim();
+  const afterImprovement = String(afterScore?.improvementContent || "").trim();
+  if (beforeImprovement !== afterImprovement) {
+    const action = !beforeImprovement ? "Thêm" : !afterImprovement ? "Xóa" : "Sửa";
+    results.push({
+      ...sharedMeta,
+      action,
+      label: "Nội dung cải tiến / xử lý",
+      before: beforeImprovement || "(trống)",
+      after: afterImprovement || "Đã xóa",
+      summary: `${action} nội dung cải tiến điểm 5S (${[zoneMeta.label, itemMeta.itemSummary].filter(Boolean).join(" — ")})`,
+    });
+  }
+
+  return results;
 }
 
 function auditObjectEntries(value) {
@@ -451,19 +829,26 @@ function buildAuditFieldChanges(before, after, context, result, output, depth = 
   const beforeIsObject = isPlainObject(before) || Array.isArray(before);
   const afterIsObject = isPlainObject(after) || Array.isArray(after);
   if (beforeIsObject || afterIsObject) {
+    const pathSegments = pathParts(context.path);
+    const currentLastSegment = pathSegments.at(-1) || "";
     const left = new Map(auditObjectEntries(beforeIsObject ? before : {}));
     const right = new Map(auditObjectEntries(afterIsObject ? after : {}));
     const keys = new Set([...left.keys(), ...right.keys()]);
-    const isCollectionRoot = pathParts(context.path).length === 1;
+    const isCollectionRoot = pathSegments.length === 1;
     const collectionFields = new Set(["areas", "safetyAreas", "managers", "safetyManagers", "assessors", "safetyAssessors", "at5sMembers", "scores", "safetyRecords", "fiveSFindings"]);
-    const nestedCollection = collectionFields.has(pathParts(context.path).at(-1));
+    const nestedCollection = collectionFields.has(currentLastSegment);
+    const isFindingRows = context.collection === "fiveSFindings" && currentLastSegment === "rows";
     const entriesAreRecords = Array.isArray(before) || Array.isArray(after) || isCollectionRoot || nestedCollection;
     for (const key of keys) {
       if (output.length >= 250) break;
       const nextBefore = left.get(key);
       const nextAfter = right.get(key);
-      const nextPath = [...pathParts(context.path), key].join("/");
+      if (isFindingRows && !hasAuditFindingRowContent(nextBefore) && !hasAuditFindingRowContent(nextAfter)) {
+        continue;
+      }
+      const nextPath = [...pathSegments, key].join("/");
       let childRecord = context.record;
+      let childBeforeRecord = context.beforeRecord;
       if (entriesAreRecords) {
         const candidate = nextAfter || nextBefore;
         if (isPlainObject(candidate)) {
@@ -472,8 +857,12 @@ function buildAuditFieldChanges(before, after, context, result, output, depth = 
             ...candidate,
             periodId: candidate.periodId || context.periodId || context.record?.periodId || (context.collection === "periods" ? context.record?.id : "") || "",
           };
-          const parentCollection = pathParts(context.path).at(-1);
-          if (["areas", "safetyAreas"].includes(parentCollection)) childRecord.areaId = childRecord.areaId || candidate.id || key;
+          if (isPlainObject(nextBefore)) {
+            childBeforeRecord = { ...(context.beforeRecord || {}), ...nextBefore };
+          } else {
+            childBeforeRecord = null;
+          }
+          if (["areas", "safetyAreas"].includes(currentLastSegment)) childRecord.areaId = childRecord.areaId || candidate.id || key;
         }
       }
       buildAuditFieldChanges(nextBefore, nextAfter, {
@@ -481,6 +870,7 @@ function buildAuditFieldChanges(before, after, context, result, output, depth = 
         path: nextPath,
         recordId: entriesAreRecords ? key : context.recordId,
         record: childRecord,
+        beforeRecord: childBeforeRecord,
       }, result, output, depth + 1);
     }
     return;
@@ -490,10 +880,31 @@ function buildAuditFieldChanges(before, after, context, result, output, depth = 
   const field = parts[parts.length - 1] || context.collection;
   const isCredential = /password|token|secret|base64/i.test(field);
   if (AUDIT_IGNORED_FIELDS.has(field) && !isCredential) return;
+  const isAnnotationField = field === "photoAnnotations" || field === "afterPhotoAnnotations";
+  if (!isCredential && !isAnnotationField && isAuditEmptyPrimitive(before) && isAuditEmptyPrimitive(after)) return;
+  if (isAnnotationField && (!Array.isArray(before) || before.length === 0) && (!Array.isArray(after) || after.length === 0)) return;
+
   const parentRecord = context.record || (parts.length > 1 ? recordById(result?.[context.collection], context.recordId) : null);
-  const action = before === null || before === undefined ? "Thêm" : after === null || after === undefined ? "Xóa" : "Sửa";
+  const previousRecord = context.beforeRecord || (parts.length > 1 ? recordById(context.currentRoot?.[context.collection], context.recordId) : null);
+  if ((field === "issueDay" || field === "issueMonth") && (parentRecord?.issueDate || previousRecord?.issueDate)) return;
+  if (context.collection === "safetyRecords" && field === "issueLocation" && (parentRecord?.areaId || previousRecord?.areaId)) {
+    const areaIdChanged = String(previousRecord?.areaId || "") !== String(parentRecord?.areaId || "");
+    if (areaIdChanged) return;
+  }
+  if (context.collection === "fiveSFindings" && field === "area" && (parentRecord?.areaId || previousRecord?.areaId)) {
+    const areaIdChanged = String(previousRecord?.areaId || "") !== String(parentRecord?.areaId || "");
+    if (areaIdChanged) return;
+  }
+  if (context.collection === "fiveSFindings" && field === "progress" && isAuditEmptyPrimitive(before) && String(after ?? "").trim() === "0") {
+    return;
+  }
+
+  const beforeEmpty = isCredential ? !before : isAnnotationField ? (!Array.isArray(before) || before.length === 0) && before === undefined : isAuditEmptyPrimitive(before);
+  const afterEmpty = isCredential ? !after : isAnnotationField ? false : isAuditEmptyPrimitive(after);
+  const action = beforeEmpty ? "Thêm" : afterEmpty ? "Xóa" : "Sửa";
   const scope = auditScopeForPath(result, context.collection, parentRecord, context.path);
-  const target = auditRecordTarget(result, context.collection, parentRecord, context.recordId);
+  const target = auditRecordTarget(result, context.collection, parentRecord, context.recordId, context.currentRoot);
+  const zoneMeta = resolveAuditZoneMeta(result, parentRecord, context.currentRoot);
   const displayField = parts.includes("rolesByType") ? "role"
     : parts.includes("areaIds") || parts.includes("safetyAreaIds") || parts.includes("fiveSAreaIds") ? "areaIds"
       : parts.includes("accessTypes") ? "accessTypes" : field;
@@ -502,6 +913,7 @@ function buildAuditFieldChanges(before, after, context, result, output, depth = 
   const beforePhoto = ["photoDataUrl", "afterPhotoDataUrl", "photoName", "afterPhotoName"].includes(field);
   const beforeDisplay = beforePhoto ? (before ? "Ảnh hiện tại" : "Không có ảnh") : beforeValue;
   const afterDisplay = beforePhoto ? (after ? "Ảnh sau cập nhật" : "Không có ảnh") : afterValue;
+  if (!isCredential && beforeDisplay === afterDisplay) return;
   const appliedPeriodId = String(context.periodId || parentRecord?.periodId
     || (context.collection === "periods" ? parentRecord?.id : "")
     || (scope === "safety" ? result?.activeSafetyPeriodId : result?.activeFiveSPeriodId)
@@ -512,35 +924,76 @@ function buildAuditFieldChanges(before, after, context, result, output, depth = 
     action,
     label: isCredential ? "Thông tin xác thực" : auditPathLabel(context.path),
     target,
-    before: before === null || before === undefined ? "" : beforeDisplay,
-    after: after === null || after === undefined ? "" : afterDisplay,
+    before: beforeEmpty ? "" : beforeDisplay,
+    after: afterEmpty && !isCredential ? "" : afterDisplay,
     scope,
     periodId: appliedPeriodId,
-    timestamp: new Date().toISOString(),
+    timestamp: context.timestamp || new Date().toISOString(),
+    operationId: context.operationId || "",
+    recordId: String(context.recordId || ""),
+    ...(zoneMeta.label ? { zone: zoneMeta.label, zoneCode: zoneMeta.code } : {}),
+    ...(zoneMeta.zoneManager ? { zoneManager: zoneMeta.zoneManager } : {}),
   });
 }
 
 function buildServerAuditChanges(currentRoot, nextRoot, command) {
-  const changes = [];
+  const rawChanges = [];
+  const timestamp = new Date().toISOString();
+  const operationId = `op-${crypto.randomUUID()}`;
+  const touchedScoreIds = new Set();
+
   for (const write of writeChanges(command)) {
     const parts = pathParts(write.path);
     const collection = parts[0];
     if (!collection || AUDIT_EXCLUDED_ROOT_KEYS.has(collection)) continue;
+    if (collection === "scores") {
+      if (parts.length >= 2) {
+        touchedScoreIds.add(parts[1]);
+      } else {
+        const beforeEntries = new Map(recordEntries(currentRoot?.scores));
+        const afterEntries = new Map(recordEntries(nextRoot?.scores));
+        for (const scoreId of new Set([...beforeEntries.keys(), ...afterEntries.keys()])) {
+          if (JSON.stringify(beforeEntries.get(scoreId) ?? null) !== JSON.stringify(afterEntries.get(scoreId) ?? null)) {
+            touchedScoreIds.add(scoreId);
+          }
+        }
+      }
+      continue;
+    }
     const before = valueAtPath(currentRoot, write.path);
     const after = write.removed ? null : valueAtPath(nextRoot, write.path);
     if (JSON.stringify(before) === JSON.stringify(after)) continue;
     const record = parts.length > 1 ? recordById(after === null ? currentRoot?.[collection] : nextRoot?.[collection], parts[1]) : null;
-    const periodId = String(record?.periodId || (collection === "periods" ? parts[1] : ""));
+    const beforeRecord = parts.length > 1 ? recordById(currentRoot?.[collection], parts[1]) : null;
+    const periodId = String(record?.periodId || beforeRecord?.periodId || (collection === "periods" ? parts[1] : ""));
     buildAuditFieldChanges(before, after, {
       path: write.path,
       collection,
       recordId: parts[1] || "",
       record,
+      beforeRecord,
+      currentRoot,
       periodId,
+      timestamp,
+      operationId,
       category: AUDIT_CATEGORY_BY_COLLECTION.get(collection) || "catalog",
-    }, nextRoot, changes);
+    }, nextRoot, rawChanges);
   }
-  if (changes.length > 250) changes.length = 250;
+
+  for (const scoreId of touchedScoreIds) {
+    if (rawChanges.length >= 250) break;
+    const beforeScore = recordById(currentRoot?.scores, scoreId);
+    const afterScore = recordById(nextRoot?.scores, scoreId);
+    if (JSON.stringify(beforeScore ?? null) === JSON.stringify(afterScore ?? null)) continue;
+    rawChanges.push(...buildScoreAuditChanges(beforeScore, afterScore, currentRoot, nextRoot, timestamp, operationId, scoreId));
+  }
+
+  const changes = [];
+  for (const change of rawChanges) {
+    if (changes.length >= 250) break;
+    if (changes.some((existing) => auditChangesAreEquivalent(existing, change))) continue;
+    changes.push(change);
+  }
   return changes;
 }
 
@@ -562,16 +1015,30 @@ function auditChangesAreEquivalent(left, right) {
     && String(left?.scope || "") === String(right?.scope || "")
     && String(left?.periodId || "") === String(right?.periodId || "")
     && String(left?.section || "").trim().toLowerCase() === String(right?.section || "").trim().toLowerCase()
+    && String(left?.label || "").trim().toLowerCase() === String(right?.label || "").trim().toLowerCase()
     && String(left?.target || "").trim() === String(right?.target || "").trim()
     && String(left?.before || "") === String(right?.before || "")
-    && String(left?.after || "") === String(right?.after || "")
-    && Boolean(left?.target || String(left?.label || "").toLowerCase() === String(right?.label || "").toLowerCase());
+    && String(left?.after || "") === String(right?.after || "");
+}
+
+function resolveAuditActorInfo(root, account) {
+  const people = resolveAllAuditPeople(root);
+  const linkedPerson = people.find((person) => (
+    (account?.managerId && String(person?.id || "") === String(account.managerId))
+    || (account?.assessorId && String(person?.id || "") === String(account.assessorId))
+    || (account?.at5sMemberId && String(person?.id || "") === String(account.at5sMemberId))
+    || (account?.employeeCode && String(person?.employeeCode || "") === String(account.employeeCode))
+  )) || null;
+  const userName = String(account?.displayName || account?.name || linkedPerson?.name || account?.username || "Không rõ").trim();
+  const employeeCode = String(account?.employeeCode || linkedPerson?.employeeCode || "").trim();
+  return { userName, employeeCode };
 }
 
 function appendServerAuditEntry(root, changes, authContext) {
   if (!changes.length) return { root, id: "" };
   const account = authContext?.rawAccount || authContext?.account || {};
-  const timestamp = new Date().toISOString();
+  const actorInfo = resolveAuditActorInfo(root, account);
+  const timestamp = changes[changes.length - 1]?.timestamp || new Date().toISOString();
   const scopes = [...new Set(changes.map((change) => change.scope).filter(Boolean))];
   const periodIds = [...new Set(changes.map((change) => change.periodId).filter(Boolean))];
   const sessionId = String(authContext?.payload?.sid || "");
@@ -583,19 +1050,28 @@ function appendServerAuditEntry(root, changes, authContext) {
     const [existingId, existing] = existingSession;
     const combined = [...(Array.isArray(existing.changes) ? existing.changes : [])];
     changes.forEach((change) => {
-      if (combined.some((item) => auditChangesAreEquivalent(item, change))) return;
+      const isSameBatchDuplicate = combined.some((item) => {
+        if (!auditChangesAreEquivalent(item, change)) return false;
+        if (item.operationId && change.operationId) return item.operationId === change.operationId;
+        const leftMs = Date.parse(item.timestamp || "");
+        const rightMs = Date.parse(change.timestamp || "");
+        return Number.isFinite(leftMs) && Number.isFinite(rightMs) && Math.abs(leftMs - rightMs) < 1000;
+      });
+      if (isSameBatchDuplicate) return;
       combined.push(change);
     });
     const combinedScopes = [...new Set([
       ...(Array.isArray(existing.scopes) ? existing.scopes : existing.scope ? [existing.scope] : []),
       ...combined.map((change) => change.scope).filter(Boolean),
     ])];
-    const latestChange = changes[changes.length - 1]?.label || existing.latestChange || "Cập nhật dữ liệu";
+    const latestChange = changes[changes.length - 1]?.summary || changes[changes.length - 1]?.label || existing.latestChange || "Cập nhật dữ liệu";
     return {
       id: existingId,
       root: setAtPath(root, `history/${existingId}`, {
         ...existing,
         sessionId,
+        userName: existing.userName && existing.userName !== "Không rõ" ? existing.userName : actorInfo.userName,
+        employeeCode: existing.employeeCode || actorInfo.employeeCode,
         sessionLastChangedAt: timestamp,
         changeCount: combined.length,
         changeLabel: `Phiên đăng nhập có ${combined.length} thay đổi`,
@@ -608,6 +1084,7 @@ function appendServerAuditEntry(root, changes, authContext) {
   }
 
   const id = `server-audit-${crypto.randomUUID()}`;
+  const latestSummary = changes[changes.length - 1]?.summary || changes[changes.length - 1]?.label || "Cập nhật dữ liệu";
   const entry = {
     id,
     timestamp,
@@ -616,14 +1093,14 @@ function appendServerAuditEntry(root, changes, authContext) {
     sessionId,
     accountId: String(account.id || ""),
     username: String(account.username || ""),
-    userName: String(account.displayName || account.name || account.username || "Không rõ"),
-    employeeCode: String(account.employeeCode || ""),
+    userName: actorInfo.userName,
+    employeeCode: actorInfo.employeeCode,
     source: "server",
     serverGeneratedAudit: true,
     subjectLabel: "Phiên đăng nhập",
     changeLabel: `Phiên đăng nhập có ${changes.length} thay đổi`,
     changeCount: changes.length,
-    latestChange: changes[changes.length - 1]?.label || "Cập nhật dữ liệu",
+    latestChange: latestSummary,
     note: "Tự động ghi cùng giao dịch dữ liệu",
     scope: scopes.length === 1 ? scopes[0] : "",
     scopes,

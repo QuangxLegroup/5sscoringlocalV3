@@ -24,6 +24,7 @@
   const SAFETY_DETAIL_PAGE_SIZE = 25;
   const safetyPagination = {
     assessment: { key: "", page: 1 },
+    "self-assessment": { key: "", page: 1 },
     factory: { key: "", page: 1 },
   };
   const dashboardDetailRegistry = new Map();
@@ -179,7 +180,7 @@
       return reports;
     }
 
-    return reports.filter((report) => report.id === "assessment");
+    return reports.filter((report) => report.id === "assessment" || report.id === "self-assessment");
   }
 
   function normalizeSafetyReportForUser(reportId, context) {
@@ -216,14 +217,16 @@
     }
   }
 
-  function setButtonVisible(button, visible, context) {
+  function setButtonVisible(button, visible, context, options = {}) {
     if (!button) {
       return;
     }
 
     const adminAllowed = !button.classList.contains("admin-only") || context.isAdminAccount(context.currentUser);
-    const safetyAllowed = !button.classList.contains("safety-access-only")
-      || (context.canAddSafetyEvaluation?.(context.currentUser) ?? context.canUseSafety(context.currentUser));
+    const safetyAllowed = options.bypassSafetyAccessCheck
+      || !button.classList.contains("safety-access-only")
+      || (context.canAddSafetyEvaluation?.(context.currentUser) ?? context.canUseSafety(context.currentUser))
+      || Boolean(context.canAddSelfSafetyEvaluation?.(context.currentUser));
     button.classList.toggle(SAFETY_REPORT_HIDDEN_CLASS, !visible);
     button.hidden = !visible || !adminAllowed || !safetyAllowed;
   }
@@ -236,19 +239,21 @@
     }
 
     const isAssessment = reportId === "assessment";
+    const isSelfAssessment = reportId === "self-assessment";
+    const isAssessmentLike = isAssessment || isSelfAssessment;
     const isIdentification = reportId === "identification";
     const isFactory = reportId === "factory";
     setFieldVisible(elements.safetyYearFilter, Boolean(reportId));
-    setFieldVisible(elements.safetyMonthFilter, isAssessment || isIdentification);
-    setFieldVisible(elements.safetyAreaFilter, isAssessment);
-    setFieldVisible(elements.safetyStatusFilter, isAssessment);
+    setFieldVisible(elements.safetyMonthFilter, isAssessmentLike || isIdentification);
+    setFieldVisible(elements.safetyAreaFilter, isAssessmentLike);
+    setFieldVisible(elements.safetyStatusFilter, isAssessmentLike);
     if (elements.safetyStatusFilter) {
       const selected = elements.safetyStatusFilter.value || "";
       elements.safetyStatusFilter.innerHTML = '<option value="">Tất cả trạng thái</option>' +
         (context.ISSUE_STATUS_OPTIONS || []).map((option) => `<option value="${context.escapeHtml(option.value)}">${context.escapeHtml(option.label)}</option>`).join("");
       elements.safetyStatusFilter.value = (context.ISSUE_STATUS_OPTIONS || []).some((option) => option.value === selected) ? selected : "";
     }
-    setFieldVisible(elements.safetySourceFilter, isAssessment);
+    setFieldVisible(elements.safetySourceFilter, isAssessmentLike);
     if (elements.safetySourceFilter) {
       const selectedSource = elements.safetySourceFilter.value || "";
       const sourceOptions = [
@@ -270,17 +275,23 @@
     const isAdmin = Boolean(context.isAdminAccount?.(context.currentUser));
     const activePeriodId = context.getActivePeriodId(context.SAFETY_PERIOD_TYPE) || "";
     const isPeriodOpen = Boolean(activePeriodId && !context.isPeriodArchived(activePeriodId, context.SAFETY_PERIOD_TYPE) && (typeof context.isPeriodOpen === "function" ? context.isPeriodOpen(activePeriodId, context.SAFETY_PERIOD_TYPE) : activePeriodId === context.getActivePeriodId(context.SAFETY_PERIOD_TYPE)));
-    const canAdd = isAssessment && isPeriodOpen
-      && (context.canAddSafetyEvaluation?.(context.currentUser) ?? context.canUseSafety(context.currentUser));
+    const canAdd = isSelfAssessment
+      ? (isPeriodOpen && Boolean(context.canAddSelfSafetyEvaluation?.(context.currentUser)))
+      : (isAssessment && isPeriodOpen && (context.canAddSafetyEvaluation?.(context.currentUser) ?? context.canUseSafety(context.currentUser)));
 
-    setButtonVisible(elements.addSafetyRecordButton, canAdd, context);
+    setButtonVisible(elements.addSafetyRecordButton, canAdd, context, { bypassSafetyAccessCheck: isSelfAssessment });
+    if (elements.addSafetyRecordButton) {
+      const escape = context.escapeHtml || ((str) => str);
+      const addLabel = isSelfAssessment ? "Thêm tự ĐG AT" : "Thêm ĐG AT";
+      elements.addSafetyRecordButton.innerHTML = `<i class="fa-solid fa-plus"></i> <span>${escape(addLabel)}</span>`;
+    }
     if (elements.safetyReadonlyBadge) {
-      const showReadonly = isAssessment && !isPeriodOpen;
+      const showReadonly = isAssessmentLike && !isPeriodOpen;
       elements.safetyReadonlyBadge.classList.toggle(SAFETY_REPORT_HIDDEN_CLASS, !showReadonly);
       elements.safetyReadonlyBadge.hidden = !showReadonly;
     }
-    setButtonVisible(elements.editSafetyMetaButton, isAssessment && isAdmin, context);
-    setButtonVisible(elements.sendSafetyMailButton, isAssessment && isAdmin, context);
+    setButtonVisible(elements.editSafetyMetaButton, isAssessmentLike && isAdmin, context);
+    setButtonVisible(elements.sendSafetyMailButton, isAssessmentLike && isAdmin, context);
     const canShowExport = Boolean(reportId);
     if (elements.exportSafetyExcelButton) {
       elements.exportSafetyExcelButton.classList.remove("admin-only");
@@ -289,8 +300,8 @@
     const safetyToolbar = elements.safetyYearFilter?.closest?.(".safety-toolbar");
     if (safetyToolbar) {
       safetyToolbar.querySelectorAll('[data-action="import-page-json"], [data-action="export-page-json"]').forEach((btn) => {
-        btn.classList.toggle(SAFETY_REPORT_HIDDEN_CLASS, !isAssessment);
-        btn.hidden = !isAssessment || !isAdmin;
+        btn.classList.toggle(SAFETY_REPORT_HIDDEN_CLASS, !isAssessmentLike);
+        btn.hidden = !isAssessmentLike || !isAdmin;
       });
     }
     if (elements.exportSafetyExcelButton) {
@@ -299,7 +310,9 @@
         ? "Xuất tổng hợp nguy cơ"
         : isIdentification
           ? "Xuất tổng hợp nhận diện"
-          : "Xuất ĐG AT";
+          : isSelfAssessment
+            ? "Xuất tự ĐG AT"
+            : "Xuất ĐG AT";
       elements.exportSafetyExcelButton.innerHTML = `<i class="fa-solid fa-file-excel"></i> <span>${escape(label)}</span>`;
     }
   }
@@ -307,27 +320,29 @@
   function syncSafetyFilters(context, period) {
     const { elements, escapeHtml, getSafetyFilterMonths, getSafetyFilterYears, getSafetyRowsForYear, isAdminAccount, currentUser } = context;
     const isAdmin = Boolean(isAdminAccount?.(currentUser));
-    const isAssessment = context.activeSafetyReport === "assessment";
-    const usesAdminViewScope = context.activeSafetyReport === "assessment" || context.activeSafetyReport === "identification" || context.activeSafetyReport === "factory";
-    const areaId = context.activeSafetyReport === "assessment" ? elements.safetyAreaFilter?.value || "" : "";
+    const isSelfAssessment = context.activeSafetyReport === "self-assessment";
+    const isAssessmentLike = context.activeSafetyReport === "assessment" || isSelfAssessment;
+    const evaluationMode = isSelfAssessment ? "self" : "assessment";
+    const usesAdminViewScope = isAssessmentLike || context.activeSafetyReport === "identification" || context.activeSafetyReport === "factory";
+    const areaId = isAssessmentLike ? elements.safetyAreaFilter?.value || "" : "";
     const openYear = new Date().getFullYear();
     const openMonth = new Date().getMonth() + 1;
     const activePeriod = context.getPeriod?.(context.getActivePeriodId?.(context.SAFETY_PERIOD_TYPE)) || period;
     const activeYear = Number(activePeriod?.year) || openYear;
     const activeMonth = Number(activePeriod?.month) || openMonth;
 
-    let years = typeof getSafetyFilterYears === "function" ? getSafetyFilterYears({ areaId }) : [];
+    let years = typeof getSafetyFilterYears === "function" ? getSafetyFilterYears({ areaId, evaluationMode }) : [];
     if (!isAdmin && !usesAdminViewScope) {
       years = [activeYear, openYear];
     } else {
       years = [...new Set([...years, activeYear, openYear])].sort((a, b) => b - a);
     }
-    if (isAssessment && typeof getSafetyRowsForYear === "function") {
-      years = years.filter((year) => year === activeYear || year === openYear || Boolean(getSafetyRowsForYear(year, { areaId })?.length));
+    if (isAssessmentLike && typeof getSafetyRowsForYear === "function") {
+      years = years.filter((year) => year === activeYear || year === openYear || Boolean(getSafetyRowsForYear(year, { areaId, evaluationMode })?.length));
     }
 
     const latestDataPeriod = [...years].sort((a, b) => b - a).map((year) => {
-      const latestRow = getSafetyRowsForYear?.(year, { areaId })?.[0];
+      const latestRow = getSafetyRowsForYear?.(year, { areaId, evaluationMode })?.[0];
       return latestRow ? { year: Number(year), month: monthOf(latestRow, context) } : null;
     }).find((value) => value && value.month >= 1 && value.month <= 12) || null;
     const defaultYear = latestDataPeriod?.year || activeYear || years[0] || openYear;
@@ -335,11 +350,11 @@
     if (!years.includes(selectedYear)) {
       selectedYear = years[0] || openYear;
     }
-    const rowMonths = isAssessment && typeof getSafetyRowsForYear === "function"
-      ? (getSafetyRowsForYear(selectedYear, { areaId }) || []).map((row) => monthOf(row, context)).filter((m) => m >= 1 && m <= 12)
+    const rowMonths = isAssessmentLike && typeof getSafetyRowsForYear === "function"
+      ? (getSafetyRowsForYear(selectedYear, { areaId, evaluationMode }) || []).map((row) => monthOf(row, context)).filter((m) => m >= 1 && m <= 12)
       : [];
     const filterMonths = years.length && typeof getSafetyFilterMonths === "function"
-      ? getSafetyFilterMonths(selectedYear, { areaId })
+      ? getSafetyFilterMonths(selectedYear, { areaId, evaluationMode })
       : [];
     const months = [...new Set([...rowMonths, ...filterMonths])];
     const expectedMonths = [];
@@ -2036,8 +2051,9 @@
       renderSafetyAssessmentMonthlyChart(yearRows, filters, context) +
     '</div>';
   }
-  function renderSafetyAssessmentCard(filters, monthRows, yearRows, visibleAreas, reportPeriod, context) {
+  function renderSafetyAssessmentCard(filters, monthRows, yearRows, visibleAreas, reportPeriod, context, activeReport = "assessment") {
     const { escapeHtml } = context;
+    const isSelfAssessment = activeReport === "self-assessment";
     const statusFilter = context.elements.safetyStatusFilter?.value || "";
     const sourceFilter = context.elements.safetySourceFilter?.value || "";
     monthRows = monthRows
@@ -2053,18 +2069,23 @@
         return String(b.score?.id || "").localeCompare(String(a.score?.id || ""));
       });
     const zoneText = visibleAreas.length === 1 ? "Zone " + visibleAreas[0].code + " · " : "";
-    const pageKey = [filters.year, filters.month, visibleAreas.map((area) => area.id).join(","), reportPeriod?.id || "", statusFilter, sourceFilter].join("|");
-    const pagination = getPaginationState("assessment", pageKey, monthRows.length);
+    const pagerType = isSelfAssessment ? "self-assessment" : "assessment";
+    const pageKey = [pagerType, filters.year, filters.month, visibleAreas.map((area) => area.id).join(","), reportPeriod?.id || "", statusFilter, sourceFilter].join("|");
+    const pagination = getPaginationState(pagerType, pageKey, monthRows.length);
     const pagedRows = monthRows.slice(pagination.startIndex, pagination.endIndex);
-    const pager = renderSafetyPager("assessment", pagination, monthRows.length, context);
+    const pager = renderSafetyPager(pagerType, pagination, monthRows.length, context);
     const caption = zoneText + "Tháng " + filters.month + "/" + filters.year + " · " + monthRows.length + " vấn đề";
-    const emptyMessage = "Không có báo cáo đánh giá an toàn phù hợp bộ lọc trong tháng " + filters.month + "/" + filters.year + ".";
+    const headingTitle = isSelfAssessment ? "TỰ ĐÁNH GIÁ AN TOÀN" : "ĐÁNH GIÁ AN TOÀN";
+    const emptyMessage = isSelfAssessment
+      ? "Không có báo cáo tự đánh giá an toàn phù hợp bộ lọc trong tháng " + filters.month + "/" + filters.year + "."
+      : "Không có báo cáo đánh giá an toàn phù hợp bộ lọc trong tháng " + filters.month + "/" + filters.year + ".";
     const tableHtml = pager +
       '<div class="table-wrap wide-table-wrap" data-drag-scroll><table class="safety-table">' + renderSafetyTableHtml(pagedRows, reportPeriod, context, emptyMessage, pagination.startIndex) + '</table></div>' +
       pager;
+    const copyKeyPrefix = isSelfAssessment ? "safety-self-assessment-" : "safety-assessment-";
     return '<section class="dashboard-card wide safety-report-card safety-assessment-card">' +
-      '<div class="section-heading excel-title-heading"><h2>ĐÁNH GIÁ AN TOÀN</h2><span>' + escapeHtml(caption) + '</span></div>' +
-      copyableReportBlock("safety-assessment-" + (reportPeriod?.id || filters.year + "-" + filters.month), tableHtml, "Copy", context) +
+      '<div class="section-heading excel-title-heading"><h2>' + escapeHtml(headingTitle) + '</h2><span>' + escapeHtml(caption) + '</span></div>' +
+      copyableReportBlock(copyKeyPrefix + (reportPeriod?.id || filters.year + "-" + filters.month), tableHtml, "Copy", context) +
       '</section>';
   }
 
@@ -2095,8 +2116,8 @@
       return;
     }
 
-    const reportHtml = activeReport === "assessment"
-      ? renderSafetyAssessmentCard(filters, monthRows, yearRows, visibleAreas, reportPeriod, context)
+    const reportHtml = activeReport === "assessment" || activeReport === "self-assessment"
+      ? renderSafetyAssessmentCard(filters, monthRows, yearRows, visibleAreas, reportPeriod, context, activeReport)
       : activeReport === "identification"
         ? renderRiskIdentificationCard(filters, monthRows, visibleAreas, reportPeriod?.id || "", context)
         : renderAnnualFactoryCard(filters, yearRows, groups, selectedDepartment, reportPeriod, context);
@@ -2107,6 +2128,9 @@
     const { SAFETY_PERIOD_TYPE, canUseSafety, elements, escapeHtml, getActivePeriodId, getIssueRecords, getPeriod, getSafetyRowsForYear, isPeriodArchived } = context;
     const requestedReport = getSafetyReportDefinition(context.activeSafetyReport || "assessment", context);
     const activeReport = normalizeSafetyReportForUser(requestedReport?.id || "assessment", context);
+    const isSelfAssessment = activeReport === "self-assessment";
+    const isAssessmentLike = activeReport === "assessment" || isSelfAssessment;
+    const evaluationMode = isSelfAssessment ? "self" : "assessment";
     setSafetyToolbarMode(activeReport, context);
     if (!activeReport) {
       renderSafetyReportMenu(context);
@@ -2117,7 +2141,7 @@
     const activePeriodId = activePeriod?.id || "";
     const isCurrentPeriodOpen = Boolean(activePeriodId && !isPeriodArchived(activePeriodId, SAFETY_PERIOD_TYPE) && (typeof context.isPeriodOpen === "function" ? context.isPeriodOpen(activePeriodId, SAFETY_PERIOD_TYPE) : activePeriodId === getActivePeriodId(SAFETY_PERIOD_TYPE)));
     const isAdmin = Boolean(context.isAdminAccount?.(context.currentUser));
-    const shouldUseAdminScope = activeReport === "assessment" || activeReport === "identification" || activeReport === "factory";
+    const shouldUseAdminScope = isAssessmentLike || activeReport === "identification" || activeReport === "factory";
 
     if (!isAdmin && !shouldUseAdminScope && (!activePeriodId || !isCurrentPeriodOpen)) {
       if (elements.safetyDashboard) {
@@ -2135,7 +2159,7 @@
     }
 
     const filters = syncSafetyFilters(context, activePeriod);
-    const areaFilter = activeReport === "assessment" ? elements.safetyAreaFilter?.value || "" : "";
+    const areaFilter = isAssessmentLike ? elements.safetyAreaFilter?.value || "" : "";
     const reportPeriod = getMonthPeriod(context, filters.year, filters.month, activePeriod);
     const reportPeriodId = reportPeriod?.id || activePeriodId;
     const visibleAreas = shouldUseAdminScope
@@ -2147,22 +2171,26 @@
     const selectedDepartment = syncDepartmentFilter(context, groups, filters.year);
     const visibleAreaIds = new Set(visibleAreas.map((area) => area.id));
     const visibleAreaCodes = new Set(visibleAreas.map((area) => String(area.code || area.templateCode || "").trim()));
-    const rawYearRows = getSafetyRowsForYear(filters.year, { areaId: areaFilter })
+    const rawYearRows = getSafetyRowsForYear(filters.year, { areaId: areaFilter, evaluationMode })
       .filter((row) => visibleAreaIds.has(row.area?.id) || visibleAreaCodes.has(String(row.area?.code || row.area?.templateCode || "").trim()));
     const rawMonthRows = filterRowsByMonth(rawYearRows, filters.month, context);
     const yearRows = isAdmin || shouldUseAdminScope ? rawYearRows : rawYearRows.filter((row) => row.score.periodId === activePeriodId);
     const monthRows = isAdmin || shouldUseAdminScope ? rawMonthRows : rawMonthRows.filter((row) => row.score.periodId === activePeriodId);
-    const canAdd = activeReport === "assessment"
-      && (context.canAddSafetyEvaluation?.(context.currentUser) ?? canUseSafety(context.currentUser))
-      && isCurrentPeriodOpen;
+    const canAdd = isSelfAssessment
+      ? (Boolean(context.canAddSelfSafetyEvaluation?.(context.currentUser)) && isCurrentPeriodOpen)
+      : (activeReport === "assessment"
+        && (context.canAddSafetyEvaluation?.(context.currentUser) ?? canUseSafety(context.currentUser))
+        && isCurrentPeriodOpen);
 
-    setButtonVisible(elements.addSafetyRecordButton, canAdd, context);
+    setButtonVisible(elements.addSafetyRecordButton, canAdd, context, { bypassSafetyAccessCheck: isSelfAssessment });
     if (elements.addSafetyRecordButton) {
       elements.addSafetyRecordButton.disabled = !canAdd;
-      elements.addSafetyRecordButton.title = canAdd ? "Thêm báo cáo an toàn" : "Chỉ xem";
+      elements.addSafetyRecordButton.title = canAdd
+        ? (isSelfAssessment ? "Thêm báo cáo tự đánh giá an toàn" : "Thêm báo cáo an toàn")
+        : (isSelfAssessment ? "Chỉ người quản lý Zone mới có quyền thêm" : "Chỉ xem");
     }
     if (elements.safetyReadonlyBadge) {
-      const showReadonly = activeReport === "assessment" && !isCurrentPeriodOpen;
+      const showReadonly = isAssessmentLike && !isCurrentPeriodOpen;
       elements.safetyReadonlyBadge.classList.toggle(SAFETY_REPORT_HIDDEN_CLASS, !showReadonly);
       elements.safetyReadonlyBadge.hidden = !showReadonly;
     }
@@ -2171,7 +2199,7 @@
       elements.editSafetyMetaButton.title = isCurrentPeriodOpen ? "Thiết lập báo cáo" : "Chỉ xem";
     }
 
-    const safetyTimeline = context.getSafetyTimeline(filters.year, visibleAreaIds);
+    const safetyTimeline = context.getSafetyTimeline(filters.year, visibleAreaIds, { evaluationMode });
     renderSafetyDashboard(activeReport, filters, monthRows, yearRows, visibleAreas, groups, selectedDepartment, reportPeriod, { ...context, safetyTimeline });
   }
 

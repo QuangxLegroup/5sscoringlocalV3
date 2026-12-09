@@ -245,3 +245,159 @@ test("a legacy mixed session does not apply its account category to every change
   assert.deepEqual(Array.from(context.getHistoryChangesForScope(entry, "safety"), change => change.label), ["Báo cáo đánh giá an toàn"]);
   assert.deepEqual(Array.from(context.getHistoryChangesForScope(entry, "fiveSScoring"), change => change.label), ["Điểm chấm"]);
 });
+
+test("buildAuditOperations reconstructs legacy raw 5S score, finding, safety, and account logs into clear timestamped operations", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const extractConst = (name) => {
+    const match = source.match(new RegExp(`  const ${name} = [^]*?;\\n`));
+    assert.ok(match, `Const ${name} should exist`);
+    return match[0];
+  };
+  const context = helperContext({
+    SAFETY_PERIOD_TYPE: "safety",
+    FIVE_S_PERIOD_TYPE: "5s",
+    activeHistoryScope: "fiveSScoring",
+    AUDIT_LOG_SCOPE_OPTIONS: [
+      { value: "safety", label: "Đánh giá an toàn" },
+      { value: "fiveSFindings", label: "Vấn đề 5S" },
+      { value: "fiveSScoring", label: "Bảng điểm 5S" },
+      { value: "catalog", label: "Danh mục" },
+      { value: "accounts", label: "Tài khoản" },
+    ],
+    SCORE_SOURCE_OPTIONS: [
+      { value: "assessor", label: "Assessor chấm" },
+      { value: "self", label: "Quản lý zone tự đánh giá" },
+      { value: "at5s", label: "Ban AT - 5S chấm" },
+      { value: "departmentHead", label: "Trưởng phòng chấm" },
+    ],
+    DEFAULT_ITEMS: [
+      { id: "a1", code: "(A1)", name: "Đường đi bộ", criteria: [{ id: "phan-loai", label: "Phân loại" }, { id: "sap-xep", label: "Sắp xếp" }, { id: "lau-don", label: "Lau dọn" }] },
+      { id: "c2", code: "(C2)", name: "Thiết bị máy móc sản xuất", criteria: [{ id: "lau-don", label: "Lau dọn" }] },
+    ],
+    state: {
+      accounts: [
+        { id: "acc-1", username: "tienvv", displayName: "Mr Tiến", employeeCode: "201" },
+        { id: "account-admin-001", username: "duongbichngoc", displayName: "Đường Bích Ngọc", role: "admin" },
+      ],
+      areas: [{ id: "z121", code: "12.1", scorerName: "Mr Tiến", departmentHead: "Mr Hòa" }],
+      safetyAreas: [{ id: "sz1", code: "1", scorerName: "Mr Công" }],
+      managers: [],
+      safetyManagers: [],
+      assessors: [],
+      safetyAssessors: [],
+      at5sMembers: [],
+      periods: [{ id: "period-5s-2026-11", month: 11, year: 2026 }],
+      scores: [],
+      history: [],
+    },
+    auditLogFilters: { scope: "fiveSScoring", search: "", from: "2026-12-01", to: "2026-12-03", action: "", zone: "" },
+    escapeHtml: (v) => String(v ?? ""),
+    formatDateDisplay: (iso) => (/^(\d{4})-(\d{2})-(\d{2})$/.test(String(iso || "")) ? String(iso).replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1") : ""),
+    normalizeCatalogType: (v) => (v === "safety" ? "safety" : "5s"),
+    normalizeAuditLogScope: (v) => v,
+    normalizeScoreSource: (v) => v || "assessor",
+    auditLogScopeLabel: (v) => v,
+    getHistoryEntryScope: (e) => e?.scope || "5s",
+    getAuditAction: (e) => e?.action || "Sửa",
+    getHistoryChangeText: (e) => e?.changeLabel || "Thay đổi",
+    resolveHistoryEntryEmployeeCode: (e) => e?.employeeCode || "",
+    getPeriod: (id) => (id === "period-5s-2026-11" ? { id, month: 11, year: 2026 } : null),
+    periodLabel: (p) => (p ? `Tháng ${p.month}/${p.year}` : ""),
+    getAreasForPeriod: () => [{ id: "z121", code: "12.1", scorerName: "Mr Tiến", departmentHead: "Mr Hòa" }],
+    getAreaForPeriod: () => ({ id: "z121", code: "12.1", scorerName: "Mr Tiến" }),
+    getManagerForPeriod: () => null,
+    formatScoreRecord: (s) => (s ? String(s.score) : ""),
+  });
+
+  for (const cname of ["AUDIT_IGNORED_DISPLAY_LABELS", "AUDIT_LEGACY_FIELD_TRANSLATIONS", "AUDIT_CRITERIA_MAP", "AUDIT_CALENDAR_ICON_SVG", "auditLookupCache", "auditScopeOperationsCache"]) {
+    vm.runInContext(extractConst(cname), context);
+  }
+  for (const fname of [
+    "isMeaningfulAuditItem", "getAuditChangeCategory", "getAuditChanges", "getHistoryChangesForScope",
+    "createAuditLookupIndex", "getAuditLookupIndex",
+    "formatAuditDateTimeParts", "translateAuditFieldLabel", "isTechnicalAuditSlug", "resolveAuditAccountDisplay",
+    "resolveAuditScoreSourceText", "resolveAuditFiveSItemSummary", "resolveAuditZoneColumnMeta",
+    "formatAuditScoreText", "normalizeAuditDisplayValue", "resolveAuditEntryActor", "auditActionBadgeText",
+    "buildScoreAuditOperationsForEntry", "buildGeneralAuditOperationsForEntry", "buildAuditOperations",
+    "renderAuditDateFilterInput", "renderAuditFilterToolbar",
+  ]) {
+    vm.runInContext(readFunction(fname), context);
+  }
+
+  // Legacy raw 5S score session (like Screenshot 2)
+  const legacyScoreEntry = {
+    id: "srv-1",
+    username: "tienvv",
+    userName: "Mr Tiến",
+    employeeCode: "201",
+    timestamp: "2026-12-02T08:49:40.000Z",
+    changes: [
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "id", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "score-mx5vjyw3-hrub3y", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "period Id", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "period-5s-2026-11", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "Zone", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "Zone 12.1", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "item Id", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "a1", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "criterion Id", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "lau-don", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "Loại phiếu", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "self", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "score Date", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "(trống)", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+      { category: "fiveSScoring", section: "Chấm điểm 5S", action: "Thêm", label: "Điểm", target: "Zone 12.1 · score-mx5vjyw3-hrub3y", before: "", after: "4", periodId: "period-5s-2026-11", timestamp: "2026-12-02T08:49:40.000Z" },
+    ],
+  };
+
+  const scoreOps = context.buildAuditOperations([legacyScoreEntry], "fiveSScoring");
+  assert.equal(scoreOps.length, 1);
+  assert.equal(scoreOps[0].actorName, "Mr Tiến");
+  assert.equal(scoreOps[0].employeeCode, "201");
+  assert.equal(scoreOps[0].actionAccountText, "Tài khoản: @tienvv");
+  assert.equal(scoreOps[0].zone, "Zone 12.1");
+  assert.equal(scoreOps[0].itemSummary, "A1 Đường đi bộ, Lau dọn");
+  assert.equal(scoreOps[0].headline, "Chấm điểm 5S · A1 Đường đi bộ, Lau dọn");
+  assert.equal(scoreOps[0].scoreSourceLabel, "Quản lý Zone tự đánh giá");
+  assert.match(scoreOps[0].timeParts.time, /^\d{2}:\d{2}:40$/);
+  assert.match(scoreOps[0].timeParts.date, /^\d{2}\/12\/2026$/);
+  assert.equal(scoreOps[0].details.length, 1);
+  assert.equal(scoreOps[0].details[0].before, "Chưa chấm");
+  assert.equal(scoreOps[0].details[0].after, "4 điểm");
+
+  // Legacy raw 5S finding session with countermeasureUpdatedBy / countermeasureUpdatedAt
+  const legacyFindingEntry = {
+    id: "srv-2",
+    username: "duongbichngoc",
+    userName: "Đường Bích Ngọc",
+    timestamp: "2026-11-27T04:30:47.000Z",
+    changes: [
+      { category: "fiveSFindings", section: "Vấn đề 5S", action: "Sửa", label: "Biện pháp khắc phục", target: "Zone 6 · Vệ sinh máy đột dập", before: "đ", after: "", timestamp: "2026-11-27T04:30:47.000Z" },
+      { category: "fiveSFindings", section: "Vấn đề 5S", action: "Sửa", label: "countermeasure Updated By", target: "Zone 6 · Vệ sinh máy đột dập", before: "account-admin-001", after: "", timestamp: "2026-11-27T04:30:47.000Z" },
+      { category: "fiveSFindings", section: "Vấn đề 5S", action: "Sửa", label: "countermeasure Updated At", target: "Zone 6 · Vệ sinh máy đột dập", before: "2026-11-27T04:30:44.058Z", after: "", timestamp: "2026-11-27T04:30:47.000Z" },
+    ],
+  };
+  const findingOps = context.buildAuditOperations([legacyFindingEntry], "fiveSFindings");
+  assert.equal(findingOps.length, 1);
+  assert.equal(findingOps[0].actionAccountText, "Tài khoản: @duongbichngoc");
+  assert.ok(findingOps[0].details.some((d) => d.label === "Tài khoản cập nhật biện pháp khắc phục" && d.before === "Đường Bích Ngọc (@duongbichngoc)"));
+  assert.ok(findingOps[0].details.some((d) => d.label === "Thời điểm cập nhật biện pháp khắc phục" && /\d{2}:\d{2}:44 · 27\/11\/2026/.test(d.before)));
+
+  // Legacy safety entry with issue Day / issue Month / created By Account Id
+  const legacySafetyEntry = {
+    id: "srv-3",
+    username: "duongbichngoc",
+    userName: "Đường Bích Ngọc",
+    timestamp: "2026-11-26T06:20:18.000Z",
+    changes: [
+      { category: "safety", section: "Đánh giá an toàn", action: "Thêm", label: "Ngày phát hiện", target: "Zone 1 · Dây điện hở", before: "", after: "2026-11-25", timestamp: "2026-11-26T06:20:18.000Z" },
+      { category: "safety", section: "Đánh giá an toàn", action: "Thêm", label: "issue Day", target: "Zone 1 · Dây điện hở", before: "", after: "25", timestamp: "2026-11-26T06:20:18.000Z" },
+      { category: "safety", section: "Đánh giá an toàn", action: "Thêm", label: "issue Month", target: "Zone 1 · Dây điện hở", before: "", after: "11", timestamp: "2026-11-26T06:20:18.000Z" },
+      { category: "safety", section: "Đánh giá an toàn", action: "Thêm", label: "created By Account Id", target: "Zone 1 · Dây điện hở", before: "", after: "account-admin-001", timestamp: "2026-11-26T06:20:18.000Z" },
+    ],
+  };
+  const safetyOps = context.buildAuditOperations([legacySafetyEntry], "safety");
+  assert.equal(safetyOps.length, 1);
+  assert.ok(!safetyOps[0].details.some((d) => /issue Day|issue Month/i.test(d.label)), "Redundant English issue Day / issue Month should not appear");
+  assert.ok(safetyOps[0].details.some((d) => d.label === "Tài khoản tạo" && d.after === "Đường Bích Ngọc (@duongbichngoc)"));
+
+  // Toolbar uses dd/mm/yyyy format and omits Excel export button
+  const toolbarHtml = context.renderAuditFilterToolbar(["Zone 1", "Zone 12.1"]);
+  assert.match(toolbarHtml, /data-audit-date-display="from" value="01\/12\/2026" placeholder="dd\/mm\/yyyy"/);
+  assert.match(toolbarHtml, /data-audit-date-display="to" value="03\/12\/2026" placeholder="dd\/mm\/yyyy"/);
+  assert.ok(!toolbarHtml.includes("export-audit-log"), "Excel export button should be removed");
+  assert.ok(!toolbarHtml.includes("Xuất Excel"), "Xuất Excel text should be removed");
+});

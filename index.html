@@ -20,7 +20,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=2026113001">
+    <link rel="stylesheet" href="styles.css?v=2026120411">
   </head>
   <body>
     <section class="loading-screen" id="loading-screen">
@@ -115,6 +115,10 @@
                 <span class="tab-icon">🛡️</span>
                 <span>Đánh giá an toàn</span>
               </button>
+              <button class="tab-button safety-access-only" type="button" data-tab="safety" data-safety-report="self-assessment" title="Tự đánh giá an toàn">
+                <span class="tab-icon">📝</span>
+                <span>Tự đánh giá AT</span>
+              </button>
               <button class="tab-button admin-only" type="button" data-tab="safety" data-safety-report="identification">
                 <span class="tab-icon">⚠️</span>
                 <span>Tổng hợp nhận diện nguy cơ mất an toàn nhà máy</span>
@@ -187,6 +191,10 @@
             <button class="tab-button safety-access-only" type="button" data-tab="safety" data-safety-report="assessment" title="Đánh giá an toàn">
               <span class="tab-icon">🛡️</span>
               <span>Đánh giá AT</span>
+            </button>
+            <button class="tab-button safety-access-only" type="button" data-tab="safety" data-safety-report="self-assessment" title="Tự đánh giá an toàn">
+              <span class="tab-icon">📝</span>
+              <span>Tự đánh giá AT</span>
             </button>
             <button class="tab-button admin-only" type="button" data-tab="safety" data-safety-report="identification" title="Tổng hợp nhận diện nguy cơ mất an toàn">
               <span class="tab-icon">⚠️</span>
@@ -474,8 +482,8 @@
           <!-- TAB CATALOG -->
           <section class="tab-panel admin-only" id="tab-catalog">
             <div class="scope-card-layout">
-              <div class="scope-card-row" id="catalog-scope-switch"></div>
-              <section class="scope-detail-card" id="catalog-scope-detail" aria-label="Thiết lập danh mục đang chọn" hidden>
+              <div class="scope-card-row" id="catalog-scope-switch" hidden></div>
+              <section class="scope-detail-card" id="catalog-scope-detail" aria-label="Quản lý danh mục">
                 <div class="catalog-grid">
                   <section class="panel catalog-period-panel">
                     <div class="section-heading catalog-section-heading">
@@ -541,81 +549,71 @@
                     <div class="section-heading catalog-section-heading">
                       <div>
                         <h2>Danh sách toàn bộ nhân viên</h2>
-                        <p class="field-hint">Danh sách gộp từ danh mục 5S và An toàn; chỉnh sửa quyền tại đây sẽ cập nhật các danh sách vai trò tương ứng.</p>
+                        <p class="field-hint">Sắp xếp theo Mã NV tăng dần · Quản lý Zone và Trưởng phòng lấy 5S làm chuẩn và tự động đồng bộ sang AT.</p>
                       </div>
                     </div>
-                    <div class="compact-list" id="catalog-employee-list"></div>
-                  </section>
-
-                  <section class="panel catalog-people-panel">
-                    <div class="section-heading catalog-section-heading">
-                      <h2>Danh sách quản lý zone</h2>
-                    </div>
-                    <div class="compact-list" id="scorer-list"></div>
-                  </section>
-
-                  <section class="panel catalog-assessor-panel">
-                    <div class="section-heading catalog-section-heading">
-                      <h2>Danh sách assessor</h2>
-                    </div>
-                    <div class="compact-list" id="catalog-assessor-list"></div>
-                  </section>
-
-                  <section class="panel catalog-department-head-panel">
-                    <div class="section-heading catalog-section-heading">
-                      <h2>Danh sách trưởng phòng</h2>
-                    </div>
-                    <div class="compact-list" id="department-head-list"></div>
-                  </section>
-
-                  <section class="panel catalog-at5s-panel">
-                    <div class="section-heading catalog-section-heading">
-                      <div>
-                        <h2>Danh sách Ban AT - 5S</h2>
-                        <p class="field-hint">Thành viên Ban AT - 5S có quyền đánh giá trên tất cả các Zone 5S và An toàn.</p>
+                    <div class="catalog-employee-toolbar">
+                      <div class="catalog-role-filter-group" id="catalog-employee-role-filters" role="group" aria-label="Lọc nhân viên theo vai trò">
+                        <button type="button" class="catalog-role-filter-chip is-active" data-catalog-employee-filter="all">Tất cả <span class="chip-count" data-filter-count="all">0</span></button>
+                        <button type="button" class="catalog-role-filter-chip" data-catalog-employee-filter="zoneOwner">Quản lý zone <span class="chip-count" data-filter-count="zoneOwner">0</span></button>
+                        <button type="button" class="catalog-role-filter-chip" data-catalog-employee-filter="departmentHead">Trưởng phòng <span class="chip-count" data-filter-count="departmentHead">0</span></button>
+                        <button type="button" class="catalog-role-filter-chip" data-catalog-employee-filter="assessor5s">Assessor 5S <span class="chip-count" data-filter-count="assessor5s">0</span></button>
+                        <button type="button" class="catalog-role-filter-chip" data-catalog-employee-filter="assessorSafety">Assessor AT <span class="chip-count" data-filter-count="assessorSafety">0</span></button>
+                        <button type="button" class="catalog-role-filter-chip" data-catalog-employee-filter="at5s">Ban AT - 5S <span class="chip-count" data-filter-count="at5s">0</span></button>
+                      </div>
+                      <div class="catalog-employee-search-wrap">
+                        <input id="catalog-employee-search" type="search" placeholder="Tìm tên, mã NV, tài khoản, Zone..." autocomplete="off" aria-label="Tìm kiếm nhân viên">
                       </div>
                     </div>
-                    <div class="compact-list" id="catalog-at5s-list"></div>
+                    <div class="compact-list catalog-employee-grid-list" id="catalog-employee-list"></div>
                   </section>
 
                   <section class="panel catalog-area-panel">
                     <div class="section-heading catalog-section-heading">
                       <div>
                         <h2>Zone và trưởng phòng</h2>
+                        <p class="field-hint">Danh sách Zone dùng chung theo 5S; chỉnh sửa Quản lý Zone và Trưởng phòng sẽ tự động đồng bộ sang AT.</p>
                       </div>
                     </div>
-                    <form class="stacked-form" id="area-form">
-                      <label>
-                        <span>Mã zone</span>
-                        <input id="area-code" type="text" autocomplete="off" required>
-                      </label>
-                      <label>
-                        <span>Trưởng phòng</span>
-                        <select id="area-head" required></select>
-                      </label>
-                      <label id="area-summary-group-field">
-                        <span>Nhóm tổng điểm</span>
-                        <input id="area-summary-group" type="text" autocomplete="off">
-                      </label>
-                      <label>
-                        <span>Người phụ trách zone</span>
-                        <select id="area-scorer" required></select>
-                      </label>
-                      <label id="area-assessor-field">
-                        <span>Assessor mặc định trên dòng cuối</span>
-                        <select id="area-assessor" required></select>
-                      </label>
-                      <div class="form-field" id="area-assessors-checkbox-field" hidden>
-                        <span>Danh sách assessor đang chấm zone này</span>
-                        <div class="zone-check-list" id="area-assessors-check-list"></div>
+                    <div class="catalog-area-layout">
+                      <form class="stacked-form" id="area-form">
+                        <label>
+                          <span>Mã zone</span>
+                          <input id="area-code" type="text" autocomplete="off" required>
+                        </label>
+                        <label>
+                          <span>Trưởng phòng</span>
+                          <select id="area-head" required></select>
+                        </label>
+                        <label id="area-summary-group-field">
+                          <span>Nhóm tổng điểm (5S)</span>
+                          <input id="area-summary-group" type="text" autocomplete="off">
+                        </label>
+                        <label>
+                          <span>Người phụ trách zone</span>
+                          <select id="area-scorer" required></select>
+                        </label>
+                        <label id="area-assessor-field">
+                          <span>Assessor mặc định 5S</span>
+                          <select id="area-assessor" required></select>
+                        </label>
+                        <div class="form-field" id="area-assessors-checkbox-field">
+                          <span>Danh sách assessor AT chấm zone này</span>
+                          <div class="zone-check-list" id="area-assessors-check-list"></div>
+                        </div>
+                        <label class="check-line" id="area-highlight-field">
+                          <input id="area-highlight" type="checkbox">
+                          <span>Tô vàng mã zone (5S)</span>
+                        </label>
+                        <button class="primary-button" type="submit">Thêm zone</button>
+                      </form>
+                      <div class="catalog-area-toolbar">
+                        <div class="catalog-area-search-wrap">
+                          <input id="catalog-area-search" type="search" placeholder="Tìm mã Zone, nhóm tổng điểm, trưởng phòng, người phụ trách, assessor..." autocomplete="off" aria-label="Tìm kiếm zone">
+                        </div>
                       </div>
-                      <label class="check-line" id="area-highlight-field">
-                        <input id="area-highlight" type="checkbox">
-                        <span>Tô vàng mã zone</span>
-                      </label>
-                      <button class="primary-button" type="submit">Thêm zone</button>
-                    </form>
-                    <div class="compact-list" id="area-list"></div>
+                      <div class="compact-list" id="area-list"></div>
+                    </div>
                   </section>
 
                   <section class="panel department-head-email-panel">
@@ -638,7 +636,7 @@
                     <div class="compact-list" id="department-head-email-list"></div>
                   </section>
 
-                  <section class="panel" id="safety-department-groups-panel" hidden>
+                  <section class="panel" id="safety-department-groups-panel">
                     <div class="section-heading catalog-section-heading">
                       <div>
                         <span class="section-step">Cấu hình AT</span>
@@ -666,18 +664,18 @@
                     <div class="section-heading">
                       <div>
                         <h2>Tạo tài khoản</h2>
-                        <p class="field-hint">Chọn nhân viên trong danh mục để cấp tài khoản và mật khẩu. Mỗi nhân viên chỉ có 1 tài khoản (nhân viên đã có tài khoản sẽ không hiển thị trong danh sách chọn).</p>
+                        <p class="field-hint">Chọn nhân viên trong danh mục để cấp tài khoản theo quyền danh mục (mỗi nhân viên chỉ có 1 tài khoản). Nếu bỏ trống thông tin nhân viên và chỉ nhập tài khoản, mật khẩu thì sẽ tạo tài khoản <strong>Người xem</strong>.</p>
                       </div>
                     </div>
                     <form class="stacked-form" id="account-form">
                       <label>
                         <span>Tìm nhân viên theo mã NV hoặc tên</span>
-                        <input id="account-person-search" type="search" list="account-person-search-options" autocomplete="off" placeholder="Nhập mã NV hoặc tên để tìm">
+                        <input id="account-person-search" type="search" list="account-person-search-options" autocomplete="off" placeholder="Để trống nếu tạo tài khoản Người xem">
                         <datalist id="account-person-search-options"></datalist>
                       </label>
                       <label>
                         <span>Nhân viên trong danh mục (Mã NV · Họ tên · Quyền)</span>
-                        <select id="account-display-name" required></select>
+                        <select id="account-display-name"></select>
                       </label>
                       <label>
                         <span>Tài khoản</span>
@@ -695,7 +693,22 @@
                     <div class="section-heading">
                       <div>
                         <h2>Danh sách tài khoản và phân quyền</h2>
-                        <p class="field-hint">Danh sách toàn bộ tài khoản đã cấp và các quyền theo danh mục của từng nhân viên.</p>
+                        <p class="field-hint">Sắp xếp theo Mã NV tăng dần · Hiển thị đầy đủ mã nhân viên, tên nhân viên, tên hiển thị, tên tài khoản và quyền theo danh mục.</p>
+                      </div>
+                    </div>
+                    <div class="account-list-toolbar">
+                      <div class="account-role-filter-group" id="account-role-filters" role="group" aria-label="Lọc tài khoản theo quyền">
+                        <button type="button" class="account-role-filter-chip is-active" data-account-role-filter="all">Tất cả <span class="chip-count" data-account-filter-count="all">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="admin">Admin <span class="chip-count" data-account-filter-count="admin">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="zoneOwner">Quản lý zone <span class="chip-count" data-account-filter-count="zoneOwner">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="departmentHead">Trưởng phòng <span class="chip-count" data-account-filter-count="departmentHead">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="assessor5s">Assessor 5S <span class="chip-count" data-account-filter-count="assessor5s">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="assessorSafety">Assessor AT <span class="chip-count" data-account-filter-count="assessorSafety">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="at5s">Ban AT - 5S <span class="chip-count" data-account-filter-count="at5s">0</span></button>
+                        <button type="button" class="account-role-filter-chip" data-account-role-filter="viewer">Người xem <span class="chip-count" data-account-filter-count="viewer">0</span></button>
+                      </div>
+                      <div class="account-list-search-wrap">
+                        <input id="account-list-search" type="search" placeholder="Tìm mã NV, tên NV, tên hiển thị, tài khoản, quyền, Zone..." autocomplete="off" aria-label="Tìm kiếm tài khoản">
                       </div>
                     </div>
                     <div class="account-list" id="account-list"></div>
@@ -806,28 +819,28 @@
     </div>
 
     <div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>
-    <script src="modules/local-data-api.js?v=2026112801"></script>
+    <script src="modules/local-data-api.js?v=2026120303"></script>
     <script src="modules/core/page-registry.js"></script>
-    <script src="modules/core/safety-timeline.js?v=2026103101"></script>
+    <script src="modules/core/safety-timeline.js?v=2026120401"></script>
       <script src="modules/core/image-circle-annotator.js?v=2026110201"></script>
       <script src="modules/core/form-draft-manager.js?v=2026102903"></script>
     <script src="modules/core/custom-dropdown.js?v=2026112602"></script>
-    <script src="modules/pages/admin-home-page.js?v=2026112709"></script>
+    <script src="modules/pages/admin-home-page.js?v=2026120304"></script>
     <script src="modules/pages/assessor-page.js"></script>
     <script src="modules/pages/summary-page.js?v=2026110402"></script>
-    <script src="modules/pages/safety-page.js?v=2026110402"></script>
+    <script src="modules/pages/safety-page.js?v=2026120303"></script>
     <script src="modules/pages/issue-stats-page.js?v=2026110203"></script>
-    <script src="modules/pages/safety-live-page.js?v=2026110902"></script>
+    <script src="modules/pages/safety-live-page.js?v=2026120303"></script>
     <script src="modules/pages/catalog-page.js"></script>
     <script src="modules/pages/accounts-page.js"></script>
     <script src="modules/pages/data-page.js"></script>
-    <script src="modules/pages/five-s-findings-page.js?v=2026113001"></script>
-    <script src="modules/pages/user-guide-content.js?v=2026103001"></script>
-    <script src="modules/pages/mobile-prototype.js?v=2026113001"></script>
+    <script src="modules/pages/five-s-findings-page.js?v=2026120403"></script>
+    <script src="modules/pages/user-guide-content.js?v=2026120309"></script>
+    <script src="modules/pages/mobile-prototype.js?v=2026120402"></script>
     <script src="modules/pages/guide-setup-page.js?v=2026102903"></script>
     <script src="modules/pages/audit-log-page.js?v=2026102801"></script>
     <script src="standards.js"></script>
-    <script src="app.js?v=2026113001"></script>
+    <script src="app.js?v=2026120902"></script>
   
     <script>
       (() => {
@@ -857,7 +870,8 @@
               const user = ctx?.currentUser;
               const can5S = typeof ctx?.isFiveSAssessor === "function" ? ctx.isFiveSAssessor(user) : true;
               const canSafety = typeof ctx?.canUseSafety === "function" ? ctx.canUseSafety(user) : true;
-              const initialTab = can5S ? "5s" : canSafety ? "safety" : "5s";
+              const canSelfSafety = typeof ctx?.canAddSelfSafetyEvaluation === "function" ? ctx.canAddSelfSafetyEvaluation(user) : false;
+              const initialTab = can5S ? "5s" : canSafety ? "safety" : canSelfSafety ? "self-safety" : "5s";
               window.openMobilePrototype(initialTab, ctx, { force });
             }
           };

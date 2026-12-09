@@ -1648,6 +1648,14 @@
     if (filters.periodId) items = items.filter((item) => String(item?.periodId || "") === String(filters.periodId));
     if (filters.areaId) items = items.filter((item) => String(item?.areaId || "") === String(filters.areaId));
     if (filters.status) items = items.filter((item) => String(item?.issueStatus || item?.status || "") === String(filters.status));
+    if (filters.collection === "safetyRecords") {
+      const modeFilter = String(filters.evaluationMode || "").trim().toLowerCase();
+      if (modeFilter === "self") {
+        items = items.filter((item) => String(item?.evaluationMode || "").trim().toLowerCase() === "self");
+      } else if (modeFilter === "assessment") {
+        items = items.filter((item) => String(item?.evaluationMode || "").trim().toLowerCase() !== "self");
+      }
+    }
     if (filters.year || filters.month) {
       items = items.filter((item) => {
         const period = periodById.get(String(item?.periodId || ""));

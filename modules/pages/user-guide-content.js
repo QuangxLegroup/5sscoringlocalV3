@@ -2,17 +2,33 @@
   const SECTIONS = [
     {
       id: "safety",
-      label: "Báo cáo an toàn",
+      label: "Đánh giá AT",
       defaults: {
         title: "Thêm vấn đề an toàn",
-        intro: "Ghi nhận mối nguy, biện pháp xử lý và theo dõi báo cáo an toàn.",
+        intro: "Ghi nhận mối nguy, biện pháp xử lý và theo dõi đánh giá an toàn.",
         hint: "Kiểm tra kỳ đang chọn và trạng thái mở trước khi lưu. Quyền sửa hoặc xóa báo cáo cũ phụ thuộc vai trò và trạng thái lưu trữ.",
         adminNote: "Admin chọn kỳ An toàn đang mở và Zone cần ghi nhận trong biểu mẫu. Admin có thể chọn các Zone.",
         steps: [
-          { id: "safety-zone", title: "Chọn khu vực", body: "Chọn tab Báo cáo An toàn, sau đó chọn Khu vực (Zone). Kiểm tra ngày phát hiện đã đúng chưa.", imageUrl: "" },
+          { id: "safety-zone", title: "Chọn khu vực", body: "Chọn tab Đánh giá AT, sau đó chọn Khu vực (Zone). Kiểm tra ngày phát hiện đã đúng chưa.", imageUrl: "" },
           { id: "safety-danger", title: "Mô tả mối nguy", body: "Nhập mối nguy hiểm phát hiện. Nêu rõ vị trí, tình trạng và nguy cơ để người phụ trách dễ xử lý.", imageUrl: "" },
           { id: "safety-photo", title: "Thêm thông tin và ảnh", body: "Chạm khung ảnh để chụp hoặc chọn ảnh hiện trường. Nếu phù hợp, chọn STOP 6, cấp độ A/B/C, kênh phát hiện và tình trạng.", imageUrl: "" },
           { id: "safety-action", title: "Ghi biện pháp xử lý và lưu", body: "Nhập biện pháp cải tiến, người phụ trách và ngày dự kiến. Chạm Lưu báo cáo an toàn; danh sách báo cáo nằm phía dưới.", imageUrl: "" },
+        ],
+      },
+    },
+    {
+      id: "self-safety",
+      label: "Tự đánh giá AT",
+      defaults: {
+        title: "Tự đánh giá an toàn",
+        intro: "Ghi nhận mối nguy tự đánh giá tại khu vực, biện pháp xử lý và theo dõi danh sách riêng biệt.",
+        hint: "Chỉ Quản lý Zone và Admin có quyền thêm mới báo cáo Tự đánh giá AT. Danh sách vấn đề ở mục này hiển thị tách riêng với mục Đánh giá AT.",
+        adminNote: "Admin có toàn quyền thêm, sửa, xóa và cập nhật đối sách cho mọi báo cáo Tự đánh giá AT trong kỳ đang mở.",
+        steps: [
+          { id: "self-safety-zone", title: "Chọn khu vực (Zone)", body: "Chọn tab Tự đánh giá AT, sau đó chọn Khu vực (Zone). Kiểm tra ngày phát hiện đã đúng chưa.", imageUrl: "" },
+          { id: "self-safety-danger", title: "Mô tả mối nguy", body: "Nhập mối nguy hiểm tự phát hiện tại khu vực. Nêu rõ vị trí, tình trạng và nguy cơ để dễ xử lý.", imageUrl: "" },
+          { id: "self-safety-photo", title: "Thêm thông tin và ảnh", body: "Chạm khung ảnh để chụp hoặc chọn ảnh hiện trường. Nếu phù hợp, chọn STOP 6, cấp độ A/B/C và tình trạng.", imageUrl: "" },
+          { id: "self-safety-action", title: "Ghi biện pháp xử lý và lưu", body: "Nhập biện pháp cải tiến (nếu có quyền) và chạm Lưu tự đánh giá an toàn. Danh sách tự đánh giá nằm riêng ở phía dưới.", imageUrl: "" },
         ],
       },
     },

@@ -763,6 +763,12 @@ class PostgresRepository {
       };
       addSafetyDatePartFilter("year", yearFilter);
       addSafetyDatePartFilter("month", monthFilter);
+      const evaluationModeFilter = String(filters.evaluationMode || "").trim().toLowerCase();
+      if (evaluationModeFilter === "self") {
+        conditions.push("LOWER(COALESCE(data->>'evaluationMode', '')) = 'self'");
+      } else if (evaluationModeFilter === "assessment") {
+        conditions.push("LOWER(COALESCE(data->>'evaluationMode', '')) <> 'self'");
+      }
     } else if (collection === "fiveSFindings") {
       const addFindingDatePartFilter = (datePart, value) => {
         if (value === undefined || value === null || value === "") return;

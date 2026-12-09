@@ -82,6 +82,7 @@ class DataController {
       month: requestUrl.searchParams.get("month"),
       areaId: requestUrl.searchParams.get("areaId"),
       status: requestUrl.searchParams.get("status"),
+      evaluationMode: requestUrl.searchParams.get("evaluationMode"),
     }, authContext);
     sendJson(response, 200, page);
   }

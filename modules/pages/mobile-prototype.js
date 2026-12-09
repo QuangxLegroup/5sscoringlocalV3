@@ -72,7 +72,7 @@
   }
 
   // State
-  let activeTab = "safety"; // "safety" | "5s"
+  let activeTab = "safety"; // "safety" | "self-safety" | "5s" | "findings"
   let isFullWidth = false;
   let currentFiveSZoneId = "";
   let currentSafetyZoneId = "";
@@ -99,6 +99,103 @@
   let pendingSafetyPhotoAnnotations = [];
   let pendingSafetyAfterPhotoAnnotations = [];
   let currentAppContext = null;
+
+  let activeSafetyMode = "assessment"; // "assessment" | "self"
+
+  function createEmptySafetyModeSnapshot() {
+    return {
+      zoneId: "",
+      historyPage: 1,
+      year: "",
+      month: "",
+      monthKey: "",
+      filterZone: "",
+      filterStatus: "",
+      assignedZonesOnly: false,
+      historyPageKey: "",
+      historyPageRequestId: 0,
+      historyPageData: null,
+      uploadedPhotoData: "",
+      uploadedAfterPhotoData: "",
+      editingRecordId: "",
+      annotationDraftId: null,
+      pendingPhotoAnnotations: [],
+      pendingAfterPhotoAnnotations: [],
+    };
+  }
+
+  let safetyModeSnapshots = {
+    assessment: createEmptySafetyModeSnapshot(),
+    self: createEmptySafetyModeSnapshot(),
+  };
+
+  function captureActiveSafetyModeSnapshot() {
+    return {
+      zoneId: currentSafetyZoneId,
+      historyPage: currentSafetyHistoryPage,
+      year: currentSafetyYear,
+      month: currentSafetyMonth,
+      monthKey: currentSafetyMonthKey,
+      filterZone: currentSafetyFilterZone,
+      filterStatus: currentSafetyFilterStatus,
+      assignedZonesOnly: currentSafetyAssignedZonesOnly,
+      historyPageKey: safetyHistoryPageKey,
+      historyPageRequestId: safetyHistoryPageRequestId,
+      historyPageData: safetyHistoryPageData,
+      uploadedPhotoData: uploadedSafetyPhotoData,
+      uploadedAfterPhotoData: uploadedSafetyAfterPhotoData,
+      editingRecordId: editingSafetyRecordId,
+      annotationDraftId: safetyAnnotationDraftId,
+      pendingPhotoAnnotations: pendingSafetyPhotoAnnotations,
+      pendingAfterPhotoAnnotations: pendingSafetyAfterPhotoAnnotations,
+    };
+  }
+
+  function applySafetyModeSnapshot(snapshot) {
+    const s = snapshot || createEmptySafetyModeSnapshot();
+    currentSafetyZoneId = s.zoneId || "";
+    currentSafetyHistoryPage = s.historyPage || 1;
+    currentSafetyYear = s.year || "";
+    currentSafetyMonth = s.month || "";
+    currentSafetyMonthKey = s.monthKey || "";
+    currentSafetyFilterZone = s.filterZone || "";
+    currentSafetyFilterStatus = s.filterStatus || "";
+    currentSafetyAssignedZonesOnly = Boolean(s.assignedZonesOnly);
+    safetyHistoryPageKey = s.historyPageKey || "";
+    safetyHistoryPageRequestId = s.historyPageRequestId || 0;
+    safetyHistoryPageData = s.historyPageData || null;
+    uploadedSafetyPhotoData = s.uploadedPhotoData || "";
+    uploadedSafetyAfterPhotoData = s.uploadedAfterPhotoData || "";
+    editingSafetyRecordId = s.editingRecordId || "";
+    safetyAnnotationDraftId = s.annotationDraftId ?? null;
+    pendingSafetyPhotoAnnotations = Array.isArray(s.pendingPhotoAnnotations) ? s.pendingPhotoAnnotations : [];
+    pendingSafetyAfterPhotoAnnotations = Array.isArray(s.pendingAfterPhotoAnnotations) ? s.pendingAfterPhotoAnnotations : [];
+  }
+
+  function switchSafetyModeState(nextMode) {
+    const normalized = nextMode === "self" ? "self" : "assessment";
+    if (activeSafetyMode === normalized) return;
+    safetyModeSnapshots[activeSafetyMode] = captureActiveSafetyModeSnapshot();
+    activeSafetyMode = normalized;
+    applySafetyModeSnapshot(safetyModeSnapshots[normalized]);
+  }
+
+  function resetSelfSafetyState() {
+    safetyModeSnapshots = {
+      assessment: createEmptySafetyModeSnapshot(),
+      self: createEmptySafetyModeSnapshot(),
+    };
+    activeSafetyMode = "assessment";
+  }
+
+  function isSelfSafetyRecord(record) {
+    return String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+  }
+
+  function filterSafetyRecordsByMode(records, mode = "assessment") {
+    const isSelfMode = mode === "self";
+    return (records || []).filter((record) => (isSelfMode ? isSelfSafetyRecord(record) : !isSelfSafetyRecord(record)));
+  }
 
   function openMobileImageModal(imgSrc, annotationOptions = {}) {
     if (!imgSrc || imgSrc === "images/Logo.jpg") return;
@@ -204,7 +301,9 @@
     const isAfterPhoto = field === "afterPhotoAnnotations";
     const editable = options.editable ?? (record
       ? (isAfterPhoto ? canManageSafetyCountermeasure(context, record) : canManageFullSafetyRecord(context, record))
-      : checkSafetyPermission(context));
+      : (activeTab === "self-safety"
+        ? checkSelfSafetyPermission(context)
+        : (isAfterPhoto ? Boolean(context?.isAdminAccount?.(context?.currentUser)) : checkSafetyPermission(context))));
     const pending = isAfterPhoto ? pendingSafetyAfterPhotoAnnotations : pendingSafetyPhotoAnnotations;
     return {
       initialCircles: options.initialCircles ?? record?.[field] ?? pending,
@@ -431,6 +530,8 @@
     if (!rawItem) return;
     const originalItem = { ...rawItem };
     const item = { ...rawItem };
+    const isSelfRecord = isSelfSafetyRecord(originalItem);
+    const detailMode = isSelfRecord ? "self" : "assessment";
     const existing = document.getElementById("mobileSafetyDetailModal");
     if (existing) existing.remove();
 
@@ -445,7 +546,16 @@
       ? context.getAreasForPeriod(fiveSPeriodId)
       : rawAreas;
     const itemArea = fallbackAreas.find((a) => a.id === item.areaId);
-    const allAreas = fallbackAreas.filter((a) => String(a.code || "").trim() !== "27" || a.id === item.areaId);
+    const isAdminUser = typeof context?.isAdminAccount === "function" && context.isAdminAccount(context.currentUser);
+    const selfOwnedDetailAreaIds = (isSelfRecord && !isAdminUser && typeof context?.getSelfSafetyOwnedAreaIds === "function")
+      ? context.getSelfSafetyOwnedAreaIds(context.currentUser, targetPeriodId, item.issueDate || "")
+      : null;
+    const allAreas = fallbackAreas.filter((a) => {
+      if (a.id === item.areaId) return true;
+      if (String(a.code || "").trim() === "27") return false;
+      if (selfOwnedDetailAreaIds) return selfOwnedDetailAreaIds.has(a.id);
+      return true;
+    });
     const zoneLabel = itemArea ? `Zone ${itemArea.code} · ${itemArea.departmentHead || itemArea.responsibleName || ''}` : (item.issueLocation || "Zone");
     const canEditFull = canManageFullSafetyRecord(context, item);
     const canEditCountermeasure = canManageSafetyCountermeasure(context, item);
@@ -520,7 +630,11 @@
         
         <div class="detail-modal-header">
           <div class="detail-header-title">
-            <span>${!canSave ? "Chi tiết báo cáo mối nguy" : countermeasureOnly ? "Cập Nhật Cải Tiến / Xử Lý" : "Sửa Báo Cáo Mối Nguy"}</span>
+            <span>${!canSave
+              ? (isSelfRecord ? "Chi tiết tự đánh giá an toàn" : "Chi tiết báo cáo mối nguy")
+              : countermeasureOnly
+                ? "Cập Nhật Cải Tiến / Xử Lý"
+                : (isSelfRecord ? "Sửa Tự Đánh Giá An Toàn" : "Sửa Báo Cáo Mối Nguy")}</span>
           </div>
           <button type="button" class="btn-close-modal" id="closeDetailModalBtn" aria-label="Đóng">
             <i class="fa-solid fa-xmark"></i>
@@ -1104,6 +1218,14 @@
       }
 
       const selectedAreaId = modal.querySelector("#modalDetailZone")?.value || item.areaId;
+      if (isSelfRecord && !isAdminUser && canEditFull && selfOwnedDetailAreaIds && !selfOwnedDetailAreaIds.has(selectedAreaId)) {
+        showMobileToast("Bạn chỉ có quyền tự đánh giá an toàn cho Zone mình quản lý!", true);
+        if (btnSave) {
+          btnSave.disabled = false;
+          btnSave.innerHTML = `<i class="fa-solid fa-floppy-disk"></i><span>LƯU THAY ĐỔI</span>`;
+        }
+        return;
+      }
       const selectedAreaObj = allAreas.find((a) => a.id === selectedAreaId);
       const issueLocation = selectedAreaObj ? `Zone ${selectedAreaObj.code}` : (item.issueLocation || "");
       const issueItemLabel = modal.querySelector("#modalDetailIssueItemLabel")?.value?.trim() || item.issueItemLabel || "Nhận diện nguy cơ mất an toàn";
@@ -1282,6 +1404,7 @@
         if (context?.state?.deletedSafetyRecords) {
           context.state.deletedSafetyRecords = context.state.deletedSafetyRecords.filter((r) => r.id !== item.id);
         }
+        switchSafetyModeState(detailMode);
         currentSafetyHistoryPage = 1;
         safetyHistoryPageKey = "";
         safetyHistoryPageData = null;
@@ -1293,7 +1416,7 @@
         window.FormDraftManager?.unregisterDirtyForm(modalDraftKey);
         closeModal(true);
         showMobileToast(countermeasureOnly ? "Cập nhật đối sách thành công!" : "Đã lưu thay đổi báo cáo thành công!");
-        renderSafetyScreen(overlay, context);
+        renderSafetyScreen(overlay, context, detailMode);
       } catch (err) {
         showMobileToast(err?.message || "Không lưu được báo cáo. Vui lòng thử lại.", true);
         if (btnSave) {
@@ -1322,6 +1445,7 @@
           deleted = true;
         }
         if (!deleted) throw new Error("Không tìm thấy báo cáo để xóa. Hãy tải lại danh sách và thử lại.");
+        switchSafetyModeState(detailMode);
         if (context?.state?.safetyRecords) {
           context.state.safetyRecords = context.state.safetyRecords.filter((r) => r.id !== item.id);
           safetyHistoryPageKey = "";
@@ -1337,7 +1461,7 @@
         window.FormDraftManager?.unregisterDirtyForm(modalDraftKey);
         closeModal(true);
         showMobileToast("Đã xóa báo cáo mối nguy thành công!");
-        renderSafetyScreen(overlay, context);
+        renderSafetyScreen(overlay, context, detailMode);
       } catch (err) {
         showMobileToast(err?.message || "Không xóa được báo cáo. Vui lòng thử lại.", true);
       }
@@ -1380,6 +1504,21 @@
       return context.canUseSafety(user);
     }
     return true;
+  }
+
+  function checkSelfSafetyPermission(context) {
+    const user = context?.currentUser;
+    if (!user) return false;
+    if (typeof context?.isAdminAccount === "function" && context.isAdminAccount(user)) {
+      return true;
+    }
+    if (String(user.role || "").trim().toLowerCase() === "admin") {
+      return true;
+    }
+    if (typeof context?.canAddSelfSafetyEvaluation === "function") {
+      return Boolean(context.canAddSelfSafetyEvaluation(user));
+    }
+    return false;
   }
 
   function filterMobileAreasByPermission(areas, allowedAreaIds) {
@@ -1472,7 +1611,7 @@
 
     const currentContext = window.__GET_APP_CONTEXT__?.() || context;
     const guideApi = window.UserGuideContent;
-    const guideSection = ["safety", "5s", "findings"].includes(sectionId) ? sectionId : "5s";
+    const guideSection = ["safety", "self-safety", "5s", "findings"].includes(sectionId) ? sectionId : "5s";
     const helpTitle = helpDialog.querySelector("#mobileHelpDialogTitle");
     const helpContent = helpDialog.querySelector("#mobileHelpContent");
     const guide = guideApi?.getGuide(guideSection, currentContext?.state?.userGuides);
@@ -1512,8 +1651,9 @@
       currentFiveSScoreSource = "";
       currentFiveSScoreSourceUserKey = nextAccountKey;
       currentFiveSScoreSourceAreaKey = "";
+      if (typeof resetSelfSafetyState === "function") resetSelfSafetyState();
     }
-    activeTab = ["5s", "findings"].includes(initialTab) ? initialTab : "safety";
+    activeTab = ["5s", "findings", "self-safety"].includes(initialTab) ? initialTab : "safety";
 
     // If overlay is already open in DOM, do NOT tear down and recreate overlay!
     const existingOverlay = document.getElementById("mobileProtoOverlay");
@@ -1556,7 +1696,13 @@
     if (options?.openHelp) showMobileHelpDialog(overlay, context, activeTab);
 
     // Update browser URL route
-    const targetRoute = activeTab === "findings" ? "/mobile/5s-findings" : activeTab === "5s" ? "/mobile/5s" : "/mobile/safety";
+    const targetRoute = activeTab === "findings"
+      ? "/mobile/5s-findings"
+      : activeTab === "5s"
+        ? "/mobile/5s"
+        : activeTab === "self-safety"
+          ? "/mobile/self-safety"
+          : "/mobile/safety";
     context?.pushRoute?.(targetRoute);
   }
 
@@ -1572,14 +1718,20 @@
   function openMobileIssueEditor(target, recordId, rowIndex, passedContext = null) {
     const context = passedContext || getAppContext();
     if (!context?.currentUser) return false;
-    const targetTab = target === "five-s-findings" ? "findings" : "safety";
+    const matchedSafetyRecord = target === "five-s-findings"
+      ? null
+      : (context.state?.safetyRecords || []).find((item) => item.id === recordId) || null;
+    const targetTab = target === "five-s-findings"
+      ? "findings"
+      : (matchedSafetyRecord && isSelfSafetyRecord(matchedSafetyRecord))
+        ? "self-safety"
+        : "safety";
     openMobilePrototype(targetTab, context);
     const overlay = document.getElementById("mobileProtoOverlay");
     if (!overlay) return false;
-    if (targetTab === "safety") {
-      const record = (context.state?.safetyRecords || []).find((item) => item.id === recordId);
-      if (!record) return false;
-      openSafetyDetailModal(record, overlay, context);
+    if (targetTab === "safety" || targetTab === "self-safety") {
+      if (!matchedSafetyRecord) return false;
+      openSafetyDetailModal(matchedSafetyRecord, overlay, context);
       return true;
     }
     const screen = overlay.querySelector("#mobileScreenFindings");
@@ -1660,31 +1812,56 @@
             </div>
           </div>
 
-          <!-- Segmented Tab Switcher -->
-          <div class="mobile-tab-switcher mobile-tabs-with-findings">
-            <button type="button" id="mobileTabBtnSafety" class="mobile-tab-btn ${activeTab === 'safety' ? 'is-active-safety' : ''} ">
-              <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                <line x1="12" y1="9" x2="12" y2="13"></line>
-                <line x1="12" y1="17" x2="12.01" y2="17"></line>
-              </svg>
-              <span>Báo Cáo An Toàn</span>
-            </button>
-            <button type="button" id="mobileTabBtn5S" class="mobile-tab-btn ${activeTab === '5s' ? 'is-active-fives' : ''} ">
-              <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
-                <rect x="9" y="3" width="6" height="4" rx="1"></rect>
-                <path d="M9 14l2 2 4-4"></path>
-              </svg>
-              <span>Chấm Điểm 5S</span>
-            </button>
-            <button type="button" id="mobileTabBtnFindings" class="mobile-tab-btn">
-              <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-              </svg>
-              <span>Vấn đề 5S</span>
-            </button>
+          <!-- Segmented Tab Switcher (2 hàng rõ ràng: hàng 1 nhóm 5S, hàng 2 nhóm AT) -->
+          <div class="mobile-tab-switcher mobile-tabs-with-findings mobile-tabs-4">
+            <div class="mobile-tab-group is-group-5s" role="group" aria-label="Nhóm 5S">
+              <span class="mobile-tab-group-badge" aria-hidden="true">5S</span>
+              <div class="mobile-tab-group-buttons">
+                <button type="button" id="mobileTabBtn5S" class="mobile-tab-btn ${activeTab === '5s' ? 'is-active-fives' : ''}">
+                  <span class="mobile-tab-icon-wrap" aria-hidden="true">
+                    <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
+                      <rect x="9" y="3" width="6" height="4" rx="1"></rect>
+                      <path d="M9 14l2 2 4-4"></path>
+                    </svg>
+                  </span>
+                  <span>Chấm Điểm 5S</span>
+                </button>
+                <button type="button" id="mobileTabBtnFindings" class="mobile-tab-btn ${activeTab === 'findings' ? 'is-active-fives' : ''}">
+                  <span class="mobile-tab-icon-wrap" aria-hidden="true">
+                    <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                    </svg>
+                  </span>
+                  <span>Vấn đề 5S</span>
+                </button>
+              </div>
+            </div>
+            <div class="mobile-tab-group is-group-at" role="group" aria-label="Nhóm An toàn">
+              <span class="mobile-tab-group-badge" aria-hidden="true">AT</span>
+              <div class="mobile-tab-group-buttons">
+                <button type="button" id="mobileTabBtnSafety" class="mobile-tab-btn ${activeTab === 'safety' ? 'is-active-safety' : ''}">
+                  <span class="mobile-tab-icon-wrap" aria-hidden="true">
+                    <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                      <line x1="12" y1="9" x2="12" y2="13"></line>
+                      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    </svg>
+                  </span>
+                  <span>Đánh Giá AT</span>
+                </button>
+                <button type="button" id="mobileTabBtnSelfSafety" class="mobile-tab-btn ${activeTab === 'self-safety' ? 'is-active-self-safety' : ''}">
+                  <span class="mobile-tab-icon-wrap" aria-hidden="true">
+                    <svg class="mobile-tab-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                      <path d="M9 12l2 2 4-4"></path>
+                    </svg>
+                  </span>
+                  <span>Tự đánh giá AT</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1692,6 +1869,11 @@
         <!-- SCREEN 1: BÁO CÁO AN TOÀN -->
         <div id="mobileScreenSafety" class="mobile-screen-pane ${activeTab === 'safety' ? '' : 'is-hidden'}">
           <!-- Populated by renderSafetyScreen() -->
+        </div>
+
+        <!-- SCREEN 1B: TỰ ĐÁNH GIÁ AN TOÀN -->
+        <div id="mobileScreenSelfSafety" class="mobile-screen-pane ${activeTab === 'self-safety' ? '' : 'is-hidden'}">
+          <!-- Populated by renderSafetyScreen(overlay, context, "self") -->
         </div>
 
         <!-- SCREEN 2: CHẤM ĐIỂM 5S -->
@@ -1839,6 +2021,7 @@
     };
 
     overlay.querySelector("#mobileTabBtnSafety")?.addEventListener("click", () => handleMobileTabSwitch("safety"));
+    overlay.querySelector("#mobileTabBtnSelfSafety")?.addEventListener("click", () => handleMobileTabSwitch("self-safety"));
     overlay.querySelector("#mobileTabBtn5S")?.addEventListener("click", () => handleMobileTabSwitch("5s"));
     overlay.querySelector("#mobileTabBtnFindings")?.addEventListener("click", () => handleMobileTabSwitch("findings"));
     showMobilePane(overlay, context);
@@ -1850,18 +2033,21 @@
     const periodBadge = overlay.querySelector(".period-pill-text");
     const fiveSPeriodId = context?.getActivePeriodId?.(context.FIVE_S_PERIOD_TYPE) || "";
     const fiveSPeriod = context?.getPeriod?.(fiveSPeriodId);
-    const periodType = activeTab === "safety" ? context.SAFETY_PERIOD_TYPE : context.FIVE_S_PERIOD_TYPE;
+    const periodType = (activeTab === "safety" || activeTab === "self-safety")
+      ? context.SAFETY_PERIOD_TYPE
+      : context.FIVE_S_PERIOD_TYPE;
     const currentPeriod = context?.getPeriod?.(context?.getActivePeriodId?.(periodType));
     if (periodBadge) {
       periodBadge.textContent = (fiveSPeriod ? context?.periodLabel?.(fiveSPeriod) : "")
         || (currentPeriod ? context?.periodLabel?.(currentPeriod) : "")
         || "Kỳ đang mở";
     }
-    for (const [tab, suffix] of [["safety", "Safety"], ["5s", "5S"], ["findings", "Findings"]]) {
+    for (const [tab, suffix] of [["safety", "Safety"], ["self-safety", "SelfSafety"], ["5s", "5S"], ["findings", "Findings"]]) {
       const button = overlay.querySelector("#mobileTabBtn" + suffix);
       const pane = overlay.querySelector("#mobileScreen" + suffix);
-      button?.classList.toggle("is-active-fives", activeTab === tab && tab !== "safety");
+      button?.classList.toggle("is-active-fives", activeTab === tab && (tab === "5s" || tab === "findings"));
       button?.classList.toggle("is-active-safety", activeTab === tab && tab === "safety");
+      button?.classList.toggle("is-active-self-safety", activeTab === tab && tab === "self-safety");
       pane?.classList.toggle("is-hidden", activeTab !== tab);
     }
     if (activeTab === "findings") window.FiveSFindingsPage.mount(overlay.querySelector("#mobileScreenFindings"), context);
@@ -1872,15 +2058,21 @@
       if (scoreScreen) scoreScreen.scrollTop = scrollTop;
     } else if (activeTab === "safety") {
       const safetyScreen = overlay.querySelector("#mobileScreenSafety");
-      if (switched || !safetyScreen?.firstElementChild) renderSafetyScreen(overlay, context);
+      if (switched || !safetyScreen?.firstElementChild) renderSafetyScreen(overlay, context, "assessment");
+    } else if (activeTab === "self-safety") {
+      const selfSafetyScreen = overlay.querySelector("#mobileScreenSelfSafety");
+      if (switched || !selfSafetyScreen?.firstElementChild) renderSafetyScreen(overlay, context, "self");
     }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // SCREEN 1: BÁO CÁO AN TOÀN (SAFETY AUDIT & HAZARD REPORTING)
+  // SCREEN 1: BÁO CÁO AN TOÀN / TỰ ĐÁNH GIÁ AN TOÀN (SAFETY AUDIT & HAZARD REPORTING)
   // ─────────────────────────────────────────────────────────────────────────────
-  function renderSafetyScreen(overlay, context) {
-    const screen = overlay.querySelector("#mobileScreenSafety");
+  function renderSafetyScreen(overlay, context, mode = activeSafetyMode) {
+    const targetMode = mode === "self" ? "self" : "assessment";
+    if (typeof switchSafetyModeState === "function") switchSafetyModeState(targetMode);
+    const isSelfMode = targetMode === "self";
+    const screen = overlay.querySelector(isSelfMode ? "#mobileScreenSelfSafety" : "#mobileScreenSafety");
     if (!screen) return;
 
     const safetyPeriodId = context?.getActivePeriodId?.(context.SAFETY_PERIOD_TYPE) || "";
@@ -1890,13 +2082,18 @@
     const allowedAreaIds = (!isAdmin && typeof context?.getAllowedAreaIds === "function")
       ? context.getAllowedAreaIds(user, safetyPeriodId)
       : null;
-    const allRecords = context?.state?.safetyRecords || [];
+    const allRecords = filterSafetyRecordsByMode(context?.state?.safetyRecords || [], targetMode);
     const editingRecord = editingSafetyRecordId ? allRecords.find((r) => r.id === editingSafetyRecordId) || null : null;
     const reportableAreas = allSafetyAreas.filter((a) => {
       const code = String(a.templateCode || a.code || "").trim();
       return code !== "27";
     });
-    const areaScope = editingRecord ? allowedAreaIds : null;
+    const selfOwnedAreaIds = (isSelfMode && !isAdmin && typeof context?.getSelfSafetyOwnedAreaIds === "function")
+      ? context.getSelfSafetyOwnedAreaIds(user, safetyPeriodId)
+      : null;
+    const areaScope = isSelfMode
+      ? (isAdmin ? null : (selfOwnedAreaIds || allowedAreaIds))
+      : (editingRecord ? allowedAreaIds : null);
     const availableSafetyAreas = sortMobileAreasByCode(filterMobileAreasByPermission(reportableAreas, areaScope));
     const nextAnnotationDraftId = editingRecord?.id || "";
     if (safetyAnnotationDraftId !== nextAnnotationDraftId) {
@@ -1932,7 +2129,9 @@
 
     const defaultFinder = editingRecord ? (editingRecord.issueFoundBy || "") : (context?.getAccountDisplayName?.(user, context.SAFETY_PERIOD_TYPE, safetyPeriodId) || user?.name || "");
 
-    const mobileSafetyDraftKey = editingSafetyRecordId ? (`mob_safety_edit_${editingSafetyRecordId}`) : (`mob_safety_new_${safetyPeriodId}`);
+    const mobileSafetyDraftKey = editingSafetyRecordId
+      ? (isSelfMode ? `mob_self_safety_edit_${editingSafetyRecordId}` : `mob_safety_edit_${editingSafetyRecordId}`)
+      : (isSelfMode ? `mob_self_safety_new_${safetyPeriodId}` : `mob_safety_new_${safetyPeriodId}`);
     const draftManager = typeof window !== "undefined" ? window.FormDraftManager : null;
     const savedSafetyDraft = window.FormDraftManager?.getDraft(mobileSafetyDraftKey);
     if (savedSafetyDraft) {
@@ -1950,7 +2149,7 @@
     const restoredSafetyZoneId = savedSafetyDraft?.areaId || editingRecord?.areaId || "";
     currentSafetyZoneId = availableSafetyAreas.some((area) => area.id === restoredSafetyZoneId)
       ? restoredSafetyZoneId
-      : "";
+      : (isSelfMode && !isAdmin && !editingRecord && availableSafetyAreas.length === 1 ? availableSafetyAreas[0].id : "");
 
     const activeStop6 = savedSafetyDraft?.stop6 !== undefined ? savedSafetyDraft.stop6 : (editingRecord?.issueType || "");
     const activeLevel = savedSafetyDraft?.level !== undefined ? savedSafetyDraft.level : (editingRecord?.issueLevel || "");
@@ -1965,10 +2164,10 @@
     const activeActionPlan = savedSafetyDraft?.actionPlan !== undefined ? savedSafetyDraft.actionPlan : (editingRecord?.actionPlan || "");
     const activeCompletionDate = savedSafetyDraft?.completionDate !== undefined ? savedSafetyDraft.completionDate : (editingRecord?.completionDate ? editingRecord.completionDate.split("T")[0] : "");
     const activeIssueCount = savedSafetyDraft?.issueCount !== undefined ? savedSafetyDraft.issueCount : (editingRecord?.issueCount || 1);
-    const canCreateOrEditSafety = checkSafetyPermission(context);
+    const canCreateOrEditSafety = isSelfMode ? checkSelfSafetyPermission(context) : checkSafetyPermission(context);
     const canEditSafetyCountermeasure = editingRecord
       ? (isAdmin || canManageSafetyCountermeasure(context, editingRecord))
-      : isAdmin;
+      : (isAdmin || (isSelfMode && canCreateOrEditSafety));
     const safetyIssueLockedAttr = canCreateOrEditSafety ? "" : "disabled";
     const safetyCountermeasureLockedAttr = canEditSafetyCountermeasure ? "" : "disabled";
 
@@ -1993,7 +2192,7 @@
         <div class="mobile-info-banner">
           <div class="info-row">
             <span class="info-label"><i class="fa-regular fa-calendar-check text-brand-400"></i> Nguồn phát hiện:</span>
-            <span class="info-value">Đánh giá an toàn nhà máy</span>
+            <span class="info-value">${isSelfMode ? "Tự đánh giá an toàn" : "Đánh giá an toàn nhà máy"}</span>
           </div>
           <div class="info-row">
             <span class="info-label"><i class="fa-regular fa-clock text-brand-400"></i> Thời gian:</span>
@@ -2181,7 +2380,7 @@
           <div class="form-group">
             <label class="form-label">Nội dung cải tiến, xử lý</label>
             <textarea id="mobileSafetyImprovementContent" rows="2"
-              placeholder="Giải pháp / biện pháp xử lý hoặc đối sách..."
+              placeholder="${isSelfMode && !editingRecord ? "Giải pháp / biện pháp xử lý hoặc đối sách (có thể bổ sung sau khi sửa)..." : "Giải pháp / biện pháp xử lý hoặc đối sách..."}"
               class="form-control form-textarea" ${safetyCountermeasureLockedAttr}>${escapeHtml(activeImprovementContent)}</textarea>
           </div>
 
@@ -2252,7 +2451,9 @@
           <div class="form-submit-row mobile-fixed-save">
             <button type="submit" id="mobileSubmitSafetyBtn" class="btn-primary-gradient">
               <i class="fa-solid ${editingRecord ? 'fa-floppy-disk' : 'fa-paper-plane'}"></i>
-              <span>${editingRecord ? 'CẬP NHẬT BÁO CÁO AN TOÀN' : 'LƯU BÁO CÁO AN TOÀN'}</span>
+              <span>${isSelfMode
+                ? (editingRecord ? 'CẬP NHẬT TỰ ĐÁNH GIÁ AN TOÀN' : 'LƯU TỰ ĐÁNH GIÁ AN TOÀN')
+                : (editingRecord ? 'CẬP NHẬT BÁO CÁO AN TOÀN' : 'LƯU BÁO CÁO AN TOÀN')}</span>
             </button>
           </div>
         </form>
@@ -2262,7 +2463,7 @@
           <div class="history-section-header">
             <div class="history-heading-filter">
               <div class="history-title-count-row">
-                <h3 class="history-section-title">Danh sách mối nguy đã ghi nhận</h3>
+                <h3 class="history-section-title">${isSelfMode ? "Danh sách tự đánh giá an toàn" : "Danh sách mối nguy đã ghi nhận"}</h3>
                 <span class="history-count-badge" id="mobileSafetyHistoryCount"></span>
               </div>
               <div class="mobile-history-filters-grid">
@@ -2556,8 +2757,13 @@
         if (timeA !== timeB) return timeB.localeCompare(timeA);
         return String(b.id || "").localeCompare(String(a.id || ""));
       };
-    const allRecords = (context?.state?.safetyRecords || []).slice().sort(sortByAssessmentDate);
-    const filterSourceRecords = allRecords.length ? allRecords : (safetyHistoryPageData?.items || []);
+    const isSelfMode = (typeof activeSafetyMode !== "undefined" && activeSafetyMode === "self") || screen?.id === "mobileScreenSelfSafety";
+    const matchesSafetyMode = (rec) => {
+      const isSelf = String(rec?.evaluationMode || "").trim().toLowerCase() === "self";
+      return isSelfMode ? isSelf : !isSelf;
+    };
+    const allRecords = (context?.state?.safetyRecords || []).filter(matchesSafetyMode).slice().sort(sortByAssessmentDate);
+    const filterSourceRecords = allRecords.length ? allRecords : (safetyHistoryPageData?.items || []).filter(matchesSafetyMode);
     const filters = computeSafetyHistoryFilters(filterSourceRecords, context);
     syncSafetyHistoryFilterElements(screen, filters);
     const allMonthRecords = currentSafetyMonthKey
@@ -2572,18 +2778,19 @@
       selMonth = parts[1] || 0;
     }
 
-    const pageKey = `${currentSafetyMonthKey || "all"}:${currentSafetyHistoryPage}`;
+    const modeKey = isSelfMode ? "self" : "assessment";
+    const pageKey = `${modeKey}:${currentSafetyMonthKey || "all"}:${currentSafetyHistoryPage}`;
     if (typeof context?.loadCollectionPage === "function" && safetyHistoryPageKey !== pageKey) {
       const requestId = ++safetyHistoryPageRequestId;
       safetyHistoryPageKey = pageKey;
-      const pageFilters = { collection: "safetyRecords", page: currentSafetyHistoryPage, pageSize: 20 };
+      const pageFilters = { collection: "safetyRecords", page: currentSafetyHistoryPage, pageSize: 20, evaluationMode: modeKey };
       if (selYear && selMonth) {
         pageFilters.year = selYear;
         pageFilters.month = selMonth;
       }
       context.loadCollectionPage(pageFilters)
         .then((result) => {
-          if (requestId !== safetyHistoryPageRequestId || pageKey !== `${currentSafetyMonthKey || "all"}:${currentSafetyHistoryPage}`) return;
+          if (requestId !== safetyHistoryPageRequestId || pageKey !== `${modeKey}:${currentSafetyMonthKey || "all"}:${currentSafetyHistoryPage}`) return;
           safetyHistoryPageData = { ...result, key: pageKey };
           renderSafetyHistory(screen, context, periodId, dateStr);
         })
@@ -2599,8 +2806,8 @@
       : allMonthRecords;
     const serverPageItems = serverPage?.items
       ? (currentSafetyMonthKey
-          ? serverPage.items.filter((rec) => monthKeyForSafetyRecord(rec, context) === currentSafetyMonthKey)
-          : serverPage.items)
+          ? serverPage.items.filter((rec) => matchesSafetyMode(rec) && monthKeyForSafetyRecord(rec, context) === currentSafetyMonthKey)
+          : serverPage.items.filter(matchesSafetyMode))
       : null;
     const filteredServerItems = serverPageItems
       ? (hasClientFilters ? serverPageItems.filter(matchesSafetyFilters) : serverPageItems)
@@ -2813,10 +3020,20 @@
   }
 
   function wireSafetyEvents(screen, context, safetyPeriodId, overlay, allowedAreaIds) {
+    const isSelfMode = (typeof activeSafetyMode !== "undefined" && activeSafetyMode === "self") || screen?.id === "mobileScreenSelfSafety";
+    const targetMode = isSelfMode ? "self" : "assessment";
+    const hasSafetyWriteAccess = () => (
+      isSelfMode
+        ? (typeof checkSelfSafetyPermission === "function" ? checkSelfSafetyPermission(context) : Boolean(context?.canAddSelfSafetyEvaluation?.(context?.currentUser)))
+        : checkSafetyPermission(context)
+    );
     const user = context?.currentUser;
+    const isAdmin = typeof context?.isAdminAccount === "function" && context.isAdminAccount(user);
     const safetyPeriod = context?.getPeriod?.(safetyPeriodId);
     const todayValue = typeof context?.todayIsoDate === "function" ? context.todayIsoDate() : new Date().toISOString().slice(0, 10);
-    const mobileSafetyDraftKey = editingSafetyRecordId ? (`mob_safety_edit_${editingSafetyRecordId}`) : (`mob_safety_new_${safetyPeriodId}`);
+    const mobileSafetyDraftKey = editingSafetyRecordId
+      ? (isSelfMode ? `mob_self_safety_edit_${editingSafetyRecordId}` : `mob_safety_edit_${editingSafetyRecordId}`)
+      : (isSelfMode ? `mob_self_safety_new_${safetyPeriodId}` : `mob_safety_new_${safetyPeriodId}`);
     const draftManager = typeof window !== "undefined" ? window.FormDraftManager : null;
     let markMobileSafetyDirty = () => {};
 
@@ -2851,8 +3068,8 @@
       uploadedSafetyAfterPhotoData = "";
       pendingSafetyPhotoAnnotations = [];
       pendingSafetyAfterPhotoAnnotations = [];
-      showMobileToast("Đã xóa bản nháp báo cáo an toàn!");
-      renderSafetyScreen(overlay, context);
+      showMobileToast(isSelfMode ? "Đã xóa bản nháp tự đánh giá an toàn!" : "Đã xóa bản nháp báo cáo an toàn!");
+      renderSafetyScreen(overlay, context, targetMode);
     };
 
     screen.querySelector("#mobileSafetyClearDraftBtn")?.addEventListener("click", handleClearDraft);
@@ -2866,7 +3083,7 @@
           currentSafetyZoneId = "";
           uploadedSafetyPhotoData = "";
           uploadedSafetyAfterPhotoData = "";
-          renderSafetyScreen(overlay, context);
+          renderSafetyScreen(overlay, context, targetMode);
         };
         if (draftManager?.isFormDirty(mobileSafetyDraftKey)) {
           draftManager.showUnsavedConfirmModal({
@@ -3150,7 +3367,7 @@
 
       form.addEventListener("input", markMobileSafetyDirty);
       form.addEventListener("change", markMobileSafetyDirty);
-      if (!checkSafetyPermission(context)) {
+      if (!hasSafetyWriteAccess()) {
         form.querySelectorAll("input, select, textarea").forEach((input) => { input.disabled = true; });
         form.querySelectorAll(".photo-upload-box").forEach((box) => {
           box.classList.remove("is-editable");
@@ -3158,7 +3375,10 @@
         });
         form.querySelector(".form-submit-row")?.remove();
         form.querySelectorAll(".photo-btn:not(.open-btn)").forEach((control) => control.remove());
-        form.insertAdjacentHTML("afterbegin", '<p class="findings-readonly" role="status">Chỉ xem — tài khoản của bạn không có quyền thêm mới đánh giá an toàn.</p>');
+        const readonlyMsg = isSelfMode
+          ? "Chỉ xem — chỉ người quản lý Zone hoặc Admin mới có quyền thêm mới tự đánh giá an toàn."
+          : "Chỉ xem — tài khoản của bạn không có quyền thêm mới đánh giá an toàn.";
+        form.insertAdjacentHTML("afterbegin", `<p class="findings-readonly" role="status">${readonlyMsg}</p>`);
       }
       let isSubmittingSafety = false;
       const handleSafetySubmit = async (e) => {
@@ -3168,8 +3388,10 @@
         }
         if (isSubmittingSafety) return;
 
-        if (!checkSafetyPermission(context)) {
-          showMobileToast("Tài khoản của bạn không có quyền đánh giá An toàn!", true);
+        if (!hasSafetyWriteAccess()) {
+          showMobileToast(isSelfMode
+            ? "Chỉ người quản lý Zone hoặc Admin mới có quyền thêm tự đánh giá an toàn!"
+            : "Tài khoản của bạn không có quyền đánh giá An toàn!", true);
           return;
         }
         if (!safetyPeriodId || context?.isPeriodArchived?.(safetyPeriodId, context.SAFETY_PERIOD_TYPE)
@@ -3180,7 +3402,16 @@
         const isEditing = Boolean(editingSafetyRecordId);
         const existingRecord = isEditing ? (context?.state?.safetyRecords || []).find((r) => r.id === editingSafetyRecordId) : null;
         const areaId = screen.querySelector("#mobileSafetyZoneSelect")?.value;
-        if (isEditing && areaId && allowedAreaIds && !allowedAreaIds.has(areaId)) {
+        if (isSelfMode && !isAdmin) {
+          const selfOwnedIds = typeof context?.getSelfSafetyOwnedAreaIds === "function"
+            ? context.getSelfSafetyOwnedAreaIds(context.currentUser, safetyPeriodId)
+            : allowedAreaIds;
+          if (areaId && selfOwnedIds && !selfOwnedIds.has(areaId)) {
+            showMobileToast("Bạn chỉ có quyền tự đánh giá an toàn cho Zone mình quản lý!", true);
+            return;
+          }
+        }
+        if (isEditing && !isSelfMode && areaId && allowedAreaIds && !allowedAreaIds.has(areaId)) {
           showMobileToast("Bạn chỉ có quyền thêm các đối sách liên quan đến Zone của mình.", true);
           return;
         }
@@ -3286,6 +3517,7 @@
 
         const canManageSubmittedCountermeasure = Boolean(
           context?.isAdminAccount?.(user)
+          || (isSelfMode && !isEditing && checkSelfSafetyPermission(context))
           || (isEditing && existingRecord && canManageSafetyCountermeasure(context, existingRecord))
         );
         let finalAfterPhotoDataUrl = canManageSubmittedCountermeasure
@@ -3328,6 +3560,7 @@
           id: targetId,
           periodId: safetyPeriodId,
           areaId: areaId,
+          ...(isSelfMode ? { evaluationMode: "self" } : {}),
           issueDate: normalizedIssueDate,
           issueLocation: area ? `Zone ${area.code}` : "Zone",
           issueDay,
@@ -3396,7 +3629,10 @@
             if (typeof currentSafetyYear !== "undefined") currentSafetyYear = String(Number(savedYear) || "");
             if (typeof currentSafetyMonth !== "undefined") currentSafetyMonth = String(Number(savedMonth) || "");
             const savedMonthRecords = (context?.state?.safetyRecords || [])
-              .filter((record) => monthKeyForSafetyRecord(record, context) === savedMonthKey)
+              .filter((record) => {
+                const isSelf = String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+                return (isSelfMode ? isSelf : !isSelf) && monthKeyForSafetyRecord(record, context) === savedMonthKey;
+              })
               .sort((left, right) => {
                 const dateLeft = context?.getSafetyRecordIssueDate?.(left, context?.getPeriod?.(left.periodId)) || "";
                 const dateRight = context?.getSafetyRecordIssueDate?.(right, context?.getPeriod?.(right.periodId)) || "";
@@ -3428,8 +3664,10 @@
 
           draftManager?.clearDraft(mobileSafetyDraftKey);
           draftManager?.unregisterDirtyForm(mobileSafetyDraftKey);
-          showMobileToast(isEditing ? "Đã cập nhật báo cáo an toàn!" : "Đã lưu báo cáo an toàn thành công!");
-          renderSafetyScreen(overlay, context);
+          showMobileToast(isSelfMode
+            ? (isEditing ? "Đã cập nhật tự đánh giá an toàn!" : "Đã lưu tự đánh giá an toàn thành công!")
+            : (isEditing ? "Đã cập nhật báo cáo an toàn!" : "Đã lưu báo cáo an toàn thành công!"));
+          renderSafetyScreen(overlay, context, targetMode);
           if (!isEditing) {
             scrollMobileTargetIntoView(() => Array.from(screen.querySelectorAll('#mobileSafetyHistoryList .history-card[data-action="open-safety-card-detail"]'))
               .find((card) => card.dataset.id === String(targetId)));
@@ -3438,7 +3676,9 @@
           showMobileToast(err?.message || "Không lưu được báo cáo. Vui lòng thử lại.", true);
           if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = `<i class="fa-solid ${isEditing ? 'fa-floppy-disk' : 'fa-paper-plane'}"></i><span>${isEditing ? 'CẬP NHẬT BÁO CÁO AN TOÀN' : 'LƯU BÁO CÁO AN TOÀN'}</span>`;
+            submitBtn.innerHTML = `<i class="fa-solid ${isEditing ? 'fa-floppy-disk' : 'fa-paper-plane'}"></i><span>${isSelfMode
+              ? (isEditing ? 'CẬP NHẬT TỰ ĐÁNH GIÁ AN TOÀN' : 'LƯU TỰ ĐÁNH GIÁ AN TOÀN')
+              : (isEditing ? 'CẬP NHẬT BÁO CÁO AN TOÀN' : 'LƯU BÁO CÁO AN TOÀN')}</span>`;
           }
         } finally {
           isSubmittingSafety = false;

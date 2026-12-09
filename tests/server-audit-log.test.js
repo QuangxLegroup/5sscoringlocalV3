@@ -205,3 +205,127 @@ test("audit retention is twelve months", () => {
   } }, null, { collections: new Set(["history"]) });
   assert.deepEqual(Object.keys(result.history), ["retained"]);
 });
+
+test("server 5S score audit records column Zone, item/criterion summary (e.g. A1 Đường đi bộ, Lau dọn), sheet type, and preserves repeated edits", async () => {
+  const { dataService, auth, getRoot } = fixture({
+    areas: { z181: { id: "z181", code: "18.1", scorerName: "Mr Thao", departmentHead: "Mr Hùng" } },
+  });
+
+  // 1. Add score (3 points)
+  await dataService.writeData({
+    operation: "set",
+    path: "scores/score-18-1-a1-laudon",
+    value: {
+      id: "score-18-1-a1-laudon",
+      periodId: "p1",
+      areaId: "z181",
+      itemId: "a1",
+      criterionId: "lau-don",
+      scoreSource: "self",
+      scoreDate: "",
+      score: 3,
+      note: "",
+    },
+  }, auth);
+
+  // 2. Edit 3 -> 4
+  await dataService.writeData({
+    operation: "update",
+    path: "scores/score-18-1-a1-laudon",
+    value: { score: 4 },
+  }, auth);
+
+  // 3. Edit 4 -> 3 -> 4 in the same session to verify repeated reversals are not dropped
+  await dataService.writeData({
+    operation: "update",
+    path: "scores/score-18-1-a1-laudon",
+    value: { score: 3 },
+  }, auth);
+  await dataService.writeData({
+    operation: "update",
+    path: "scores/score-18-1-a1-laudon",
+    value: { score: 4 },
+  }, auth);
+
+  // 4. Delete score
+  await dataService.writeData({
+    operation: "remove",
+    path: "scores/score-18-1-a1-laudon",
+  }, auth);
+
+  const changes = Object.values(getRoot().history)[0].changes;
+  assert.equal(changes.length, 5, "Should emit exactly 1 semantic change per score action without raw id/periodId/itemId noise");
+  assert.deepEqual(changes.map((c) => c.action), ["Thêm", "Sửa", "Sửa", "Sửa", "Xóa"]);
+  assert.deepEqual(changes.map((c) => [c.before, c.after]), [
+    ["Chưa chấm", "3 điểm"],
+    ["3 điểm", "4 điểm"],
+    ["4 điểm", "3 điểm"],
+    ["3 điểm", "4 điểm"],
+    ["4 điểm", "Đã xóa điểm"],
+  ]);
+  for (const change of changes) {
+    assert.equal(change.zone, "Zone 18.1");
+    assert.equal(change.zoneManager, "Mr Thao");
+    assert.equal(change.itemSummary, "A1 Đường đi bộ, Lau dọn");
+    assert.equal(change.scoreSourceLabel, "Quản lý Zone tự đánh giá");
+    assert.match(change.timestamp, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+  }
+});
+
+test("server safety and 5S finding audits skip blank placeholder rows, technical IDs, and duplicate Zone changes", async () => {
+  const { dataService, auth, getRoot } = fixture({
+    safetyAreas: { sz1: { id: "sz1", code: "1" }, sz4: { id: "sz4", code: "4" } },
+    safetyRecords: {
+      "safety-rec-1": {
+        id: "safety-rec-1",
+        periodId: "p-safe",
+        areaId: "sz4",
+        issueLocation: "Zone 4",
+        issueDate: "2026-10-28",
+        note: "Vật tư để chưa có kiểm soát",
+        issueStatus: "open",
+      },
+    },
+  });
+
+  await dataService.writeData({
+    operation: "update",
+    path: "safetyRecords/safety-rec-1",
+    value: {
+      areaId: "sz1",
+      issueLocation: "Zone 1",
+      completionLevelConfirm: "b",
+      completionStop6Confirm: "2",
+      improvementResponsePreviousStatus: "",
+    },
+  }, auth);
+
+  await dataService.writeData({
+    operation: "set",
+    path: "fiveSFindings/finding-mx424hkx-5yk6me",
+    value: {
+      id: "finding-mx424hkx-5yk6me",
+      periodId: "p1",
+      areaId: "z1",
+      area: "Zone 1",
+      inspector: "Mr Công",
+      inspectionDate: "2026-11-02",
+      rows: [
+        { id: "row-1", location: "Vị trí máy line 4", problem: "Cover để không đúng", fiveS: "C2", progress: "0" },
+        { id: "row-2", location: "", problem: "", fiveS: "", progress: "0" },
+      ],
+    },
+  }, auth);
+
+  const changes = Object.values(getRoot().history)[0].changes;
+  const safetyZoneChanges = changes.filter((c) => c.category === "safety" && c.label === "Zone");
+  assert.equal(safetyZoneChanges.length, 1, "areaId + issueLocation update should emit only one Zone change");
+  assert.equal(changes.find((c) => c.label === "Xác nhận cấp độ sau xử lý")?.after, "Cấp độ B");
+  assert.equal(changes.find((c) => c.label === "Xác nhận STOP 6 sau xử lý")?.after, "2-Vật nặng");
+  assert.ok(!changes.some((c) => /id|periodId|improvementResponsePreviousStatus/i.test(c.label)));
+
+  const findingChanges = changes.filter((c) => c.category === "fiveSFindings");
+  assert.ok(findingChanges.every((c) => !c.target.includes("finding-mx424hkx-5yk6me")));
+  assert.ok(findingChanges.some((c) => c.label === "Người kiểm tra" && c.after === "Mr Công"));
+  assert.ok(findingChanges.some((c) => c.label === "Hạng mục 5S" && c.after === "C2 - Thiết bị máy móc sản xuất"));
+});

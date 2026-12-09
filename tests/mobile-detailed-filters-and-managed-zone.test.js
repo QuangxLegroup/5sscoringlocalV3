@@ -409,7 +409,7 @@ test("Mobile 5S Findings: shows only years/months with findings (newest first), 
     PageRegistry: { register() {} },
     addEventListener: () => {},
   };
-  const mockDocument = {};
+  const mockDocument = { querySelector: () => null };
   new Function("window", "document", findingsCode)(mockWindow, mockDocument);
   const page = mockWindow.FiveSFindingsPage;
   assert.ok(page, "FiveSFindingsPage must register on window");
@@ -572,4 +572,39 @@ test("Mobile 5S Findings: shows only years/months with findings (newest first), 
   eventHandlers.get("[data-finding-month]:change")({ target: { value: "8" } });
   assert.ok(host.innerHTML.includes("1 vấn đề"));
   assert.ok(host.innerHTML.includes("Vấn đề tháng 8"));
+
+  // Clicking a mobile 5S finding card MUST open the edit / countermeasure modal without throwing ReferenceError
+  let openedModalConfig = null;
+  let cardClickHandler = null;
+  const mockCardButton = {
+    dataset: { openFinding: "f-aug-z17", issueIndex: "0" },
+    addEventListener(type, fn) {
+      if (type === "click") cardClickHandler = fn;
+    },
+  };
+  host.querySelectorAll = (sel) => (sel === "[data-open-finding]" ? [mockCardButton] : []);
+  ctx.parseDisplayDateToIso = (v) => String(v || "").trim();
+  ctx.canManageFiveSFindingCountermeasure = () => true;
+  ctx.elements = {
+    modalBody: {
+      querySelector: () => ({
+        elements: {},
+        querySelector: () => ({ value: "", required: false, textContent: "", hidden: true, closest: () => null, getAttribute: () => "", addEventListener() {} }),
+        querySelectorAll: () => [],
+        addEventListener() {},
+      }),
+    },
+    modalActions: {
+      querySelector: () => ({ remove() {}, before() {}, addEventListener() {}, textContent: "" }),
+    },
+    modalBackdrop: { querySelectorAll: () => [] },
+  };
+  ctx.openFormModal = (config) => {
+    openedModalConfig = config;
+  };
+  page.mount(host, ctx);
+  assert.equal(typeof cardClickHandler, "function", "Mobile 5S finding card must bind click handler");
+  cardClickHandler();
+  assert.ok(openedModalConfig, "Clicking mobile 5S finding card must open modal");
+  assert.ok(openedModalConfig.html.includes("Vấn đề tháng 8"), "Opened modal must show clicked 5S finding details");
 });

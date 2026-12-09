@@ -6,9 +6,16 @@
   "use strict";
 
   const STORAGE_KEY = "legroup_safety_live_settings_v2";
+  const ALL_LIVE_SOURCES = Object.freeze(["safety", "fiveS", "selfSafety"]);
+  const LIVE_SOURCE_OPTIONS = Object.freeze([
+    { id: "safety", label: "Đánh giá AT", icon: "fa-shield-halved" },
+    { id: "fiveS", label: "Vấn đề 5S", icon: "fa-clipboard-check" },
+    { id: "selfSafety", label: "Tự đánh giá an toàn", icon: "fa-user-shield" },
+  ]);
 
   const DEFAULT_SETTINGS = Object.freeze({
     source: "safety",
+    sources: Object.freeze(["safety"]),
     year: "",
     month: "all",
     date: "",
@@ -16,15 +23,51 @@
     intervalSeconds: 15,
   });
 
+  function isSelfSafetyRecord(record) {
+    return String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+  }
+
+  function normalizeLiveSources(settings = {}) {
+    const rawSources = settings?.sources;
+    const rawSource = String(settings?.source || "").trim();
+    const useLegacySourceOverride = rawSources === DEFAULT_SETTINGS.sources
+      && rawSource
+      && rawSource !== DEFAULT_SETTINGS.source;
+
+    if (Array.isArray(rawSources) && !useLegacySourceOverride) {
+      const selected = new Set(rawSources.map((item) => String(item || "").trim()));
+      const ordered = ALL_LIVE_SOURCES.filter((id) => selected.has(id));
+      return ordered.length ? ordered : ["safety"];
+    }
+
+    if (rawSource === "all") return [...ALL_LIVE_SOURCES];
+    if (ALL_LIVE_SOURCES.includes(rawSource)) return [rawSource];
+    if (rawSource.includes("+")) {
+      const parts = new Set(rawSource.split("+").map((item) => item.trim()));
+      const ordered = ALL_LIVE_SOURCES.filter((id) => parts.has(id));
+      if (ordered.length) return ordered;
+    }
+    return ["safety"];
+  }
+
+  function deriveLegacySource(sources) {
+    const normalized = normalizeLiveSources({ sources });
+    if (normalized.length === 1) return normalized[0];
+    if (normalized.length === ALL_LIVE_SOURCES.length) return "all";
+    return normalized.join("+");
+  }
+
   function loadSettings() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         const interval = Number(parsed.intervalSeconds);
+        const sources = normalizeLiveSources(parsed);
         return {
           year: parsed.year && parsed.year !== "all" ? String(parsed.year) : "",
-          source: ["safety", "fiveS", "all"].includes(parsed.source) ? parsed.source : "safety",
+          source: deriveLegacySource(sources),
+          sources,
           month: parsed.month || "all",
           date: parsed.date || "",
           areaId: parsed.areaId || "all",
@@ -32,7 +75,7 @@
         };
       }
     } catch (_) {}
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, sources: [...DEFAULT_SETTINGS.sources] };
   }
 
   function saveSettings(settings) {
@@ -196,7 +239,7 @@
   }
 
   function getLiveSource(settings = {}) {
-    return ["safety", "fiveS", "all"].includes(settings.source) ? settings.source : "safety";
+    return deriveLegacySource(normalizeLiveSources(settings));
   }
 
   /**
@@ -230,9 +273,16 @@
 
     // Chỉ lấy các vấn đề chưa xử lý, bỏ qua zone 27.
     const unresolved = [];
-    const source = getLiveSource(currentSettings);
-    for (const record of source === "fiveS" ? [] : records) {
+    const selectedSources = normalizeLiveSources(currentSettings);
+    const includeSafety = selectedSources.includes("safety");
+    const includeSelfSafety = selectedSources.includes("selfSafety");
+    const includeFiveS = selectedSources.includes("fiveS");
+    const includeAnySafety = includeSafety || includeSelfSafety;
+    for (const record of includeAnySafety ? records : []) {
       if (!record || !record.id) continue;
+      const isSelf = isSelfSafetyRecord(record);
+      if (isSelf && !includeSelfSafety) continue;
+      if (!isSelf && !includeSafety) continue;
       const status = normalizeIssueStatus(record.issueStatus);
       if (status === "closed") continue; // KHÔNG hiển thị vấn đề đã xử lý
 
@@ -258,11 +308,11 @@
         issueDate,
         year,
         month,
-        sourceType: "safety",
+        sourceType: isSelf ? "selfSafety" : "safety",
       });
     }
 
-    if (source === "fiveS" || source === "all") {
+    if (includeFiveS) {
       fiveSFindingRows(context).forEach((issue) => unresolved.push(issue));
     }
 
@@ -340,7 +390,11 @@
     const monthFilter = filters.month || "all";
     const dateFilter = filters.date || "";
     const areaIdFilter = filters.areaId || "all";
-    const source = getLiveSource(filters);
+    const selectedSources = normalizeLiveSources(filters);
+    const includeSafety = selectedSources.includes("safety");
+    const includeSelfSafety = selectedSources.includes("selfSafety");
+    const includeFiveS = selectedSources.includes("fiveS");
+    const includeAnySafety = includeSafety || includeSelfSafety;
 
     const areasMap = new Map();
     const periodsMap = new Map();
@@ -368,8 +422,11 @@
 
     const filtered = [];
 
-    for (const record of source === "fiveS" ? [] : records) {
+    for (const record of includeAnySafety ? records : []) {
       if (!record || !record.id) continue;
+      const isSelf = isSelfSafetyRecord(record);
+      if (isSelf && !includeSelfSafety) continue;
+      if (!isSelf && !includeSafety) continue;
 
       // 1. TUYỆT ĐỐI KHÔNG hiển thị vấn đề đã xử lý
       const normStatus = normalizeIssueStatus(record.issueStatus);
@@ -456,7 +513,7 @@
 
       filtered.push({
         id: record.id,
-        sourceType: "safety",
+        sourceType: isSelf ? "selfSafety" : "safety",
         record,
         periodId: record.periodId,
         areaId: record.areaId,
@@ -486,7 +543,7 @@
       });
     }
 
-    if (source === "fiveS" || source === "all") {
+    if (includeFiveS) {
       const yearFilter = filters.year || "all";
       const monthFilter = filters.month || "all";
       const dateFilter = filters.date || "";
@@ -621,6 +678,8 @@
 
     normalizeSettings(rawRecords) {
       const before = JSON.stringify(this.settings);
+      this.settings.sources = normalizeLiveSources(this.settings);
+      this.settings.source = deriveLegacySource(this.settings.sources);
       const allOptions = getAvailableFilterOptions(rawRecords, this.context, this.settings);
       const savedDate = String(this.settings.date || "");
       if (/^\d{4}-\d{2}-\d{2}$/.test(savedDate)) {
@@ -634,6 +693,7 @@
 
       const yearOptions = getAvailableFilterOptions(rawRecords, this.context, {
         source: this.settings.source,
+        sources: this.settings.sources,
         year: this.settings.year,
         month: "all",
       });
@@ -992,7 +1052,7 @@
           <div class="safety-live-empty-state">
             <div class="empty-icon"><i class="fa-solid fa-shield-halved"></i></div>
             <h2>Không có vấn đề nào</h2>
-            <p>Hiện không có vấn đề AT hoặc 5S chưa xử lý nào phù hợp với bộ lọc đã chọn.</p>
+            <p>Hiện không có vấn đề AT, tự đánh giá AT hoặc 5S chưa xử lý nào phù hợp với bộ lọc đã chọn.</p>
             <div class="empty-actions">
               <button class="safety-live-btn safety-live-btn-primary" type="button" data-action="toggle-settings">
                 <i class="fa-solid fa-sliders"></i> Mở bộ lọc &amp; Cài đặt
@@ -1056,6 +1116,12 @@
                 <i class="fa-solid fa-location-dot"></i>
                 <span>ZONE ${escapeHtml(issue.areaCode)}</span>
               </div>
+              ${issue.sourceType === "selfSafety" ? `
+                <div class="dept-badge-pill is-self-safety-pill">
+                  <i class="fa-solid fa-user-shield"></i>
+                  <span>TỰ ĐÁNH GIÁ AN TOÀN</span>
+                </div>
+              ` : ""}
               <div class="dept-badge-pill">
                 <span>${escapeHtml(issue.department)}</span>
               </div>
@@ -1227,26 +1293,41 @@
 
       const rawRecords = this.context?.state?.safetyRecords || [];
       this.normalizeSettings(rawRecords);
+      const selectedSources = normalizeLiveSources(this.settings);
       const filterOptions = getAvailableFilterOptions(rawRecords, this.context, this.settings);
 
       form.innerHTML = `
         <div class="safety-live-form-grid">
           <div class="safety-live-form-field full-width">
-            <label for="live-setting-source">Loại vấn đề trình chiếu:</label>
-            <select id="live-setting-source" name="source">
-              <option value="safety" ${this.settings.source === "safety" ? "selected" : ""}>Đánh giá AT</option>
-              <option value="fiveS" ${this.settings.source === "fiveS" ? "selected" : ""}>Vấn đề 5S</option>
-              <option value="all" ${this.settings.source === "all" ? "selected" : ""}>Cả 2</option>
-            </select>
+            <div class="safety-live-source-header">
+              <label>Loại vấn đề trình chiếu:</label>
+              <div class="safety-live-source-meta">
+                <span class="safety-live-source-count" data-live-source-count>${selectedSources.length === ALL_LIVE_SOURCES.length ? `Đang chọn cả ${selectedSources.length}/${ALL_LIVE_SOURCES.length}` : `Đang chọn ${selectedSources.length}/${ALL_LIVE_SOURCES.length}`}</span>
+                <button class="safety-live-source-all-btn" type="button" data-action="select-all-live-sources" ${selectedSources.length === ALL_LIVE_SOURCES.length ? "disabled" : ""}>Chọn cả 3</button>
+              </div>
+            </div>
+            <div class="safety-live-source-options" data-live-source-group role="group" aria-label="Loại vấn đề trình chiếu">
+              ${LIVE_SOURCE_OPTIONS.map((opt) => {
+                const checked = selectedSources.includes(opt.id);
+                return `
+                  <label class="safety-live-source-option ${checked ? "is-checked" : ""}" data-live-source-option="${opt.id}">
+                    <input type="checkbox" name="sources" value="${opt.id}" ${checked ? "checked" : ""} />
+                    <i class="fa-solid ${opt.icon}" aria-hidden="true"></i>
+                    <span>${escapeHtml(opt.label)}</span>
+                  </label>
+                `;
+              }).join("")}
+            </div>
+            <small class="form-hint safety-live-source-hint" data-live-source-hint>Có thể chọn 1 trong 3, 2 trong 3 hoặc chọn cả 3 loại để trình chiếu cùng lúc.</small>
           </div>
 
           <!-- NĂM PHÁT HIỆN (CHỈ HIỂN THỊ NĂM CÓ VẤN ĐỀ) -->
           <div class="safety-live-form-field">
             <label for="live-setting-year">Năm phát hiện:</label>
             <select id="live-setting-year" name="year">
-              ${filterOptions.years.map((y) => `
+              ${filterOptions.years.length ? filterOptions.years.map((y) => `
                 <option value="${y}" ${String(this.settings.year) === String(y) ? "selected" : ""}>${y}</option>
-              `).join("")}
+              `).join("") : `<option value="">Không có dữ liệu</option>`}
             </select>
           </div>
 
@@ -1308,25 +1389,54 @@
         </div>
       `;
 
-      // Cập nhật động danh sách tháng & ngày khi người dùng đổi năm hoặc tháng
+      // Cập nhật động danh sách tháng & ngày khi người dùng đổi năm, tháng hoặc loại nguồn trình chiếu
       const yearSelect = form.querySelector("#live-setting-year");
       const monthSelect = form.querySelector("#live-setting-month");
       const dateSelect = form.querySelector("#live-setting-date");
-      const sourceSelect = form.querySelector("#live-setting-source");
       const areaSelect = form.querySelector("#live-setting-area");
+      const sourceCheckboxes = [...form.querySelectorAll('input[name="sources"]')];
+      const sourceCountEl = form.querySelector("[data-live-source-count]");
+      const sourceHintEl = form.querySelector("[data-live-source-hint]");
+      const selectAllSourcesBtn = form.querySelector("[data-action='select-all-live-sources']");
+
+      const getSelectedSources = () => {
+        const checked = sourceCheckboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+        return normalizeLiveSources({ sources: checked });
+      };
+
+      const syncSourceUi = (warningText = "") => {
+        const checkedCount = sourceCheckboxes.filter((cb) => cb.checked).length;
+        sourceCheckboxes.forEach((cb) => {
+          cb.closest(".safety-live-source-option")?.classList.toggle("is-checked", cb.checked);
+        });
+        if (sourceCountEl) {
+          sourceCountEl.textContent = checkedCount === ALL_LIVE_SOURCES.length
+            ? `Đang chọn cả ${checkedCount}/${ALL_LIVE_SOURCES.length}`
+            : `Đang chọn ${checkedCount}/${ALL_LIVE_SOURCES.length}`;
+        }
+        if (selectAllSourcesBtn) {
+          selectAllSourcesBtn.disabled = checkedCount === ALL_LIVE_SOURCES.length;
+        }
+        if (sourceHintEl) {
+          sourceHintEl.textContent = warningText || "Có thể chọn 1 trong 3, 2 trong 3 hoặc chọn cả 3 loại để trình chiếu cùng lúc.";
+          sourceHintEl.classList.toggle("is-warning", Boolean(warningText));
+        }
+      };
 
       const updateDependentOptions = (yearChanged = false, sourceChanged = false) => {
-        const selectedSource = sourceSelect?.value || this.settings.source;
+        const currentSources = getSelectedSources();
         if (sourceChanged && yearSelect) {
-          const sourceOptions = getAvailableFilterOptions(rawRecords, this.context, { source: selectedSource });
+          const sourceOptions = getAvailableFilterOptions(rawRecords, this.context, { sources: currentSources });
           const oldYear = yearSelect.value;
           const year = sourceOptions.years.includes(oldYear) ? oldYear : (sourceOptions.years[0] || "");
-          yearSelect.innerHTML = sourceOptions.years.map((y) => `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`).join("");
+          yearSelect.innerHTML = sourceOptions.years.length
+            ? sourceOptions.years.map((y) => `<option value="${y}" ${y === year ? "selected" : ""}>${y}</option>`).join("")
+            : `<option value="">Không có dữ liệu</option>`;
           yearSelect.value = year;
         }
         const selectedYear = yearSelect?.value || "";
         const yearOptions = getAvailableFilterOptions(rawRecords, this.context, {
-          source: selectedSource,
+          sources: currentSources,
           year: selectedYear,
           month: "all",
         });
@@ -1353,7 +1463,7 @@
 
         const currentDateVal = dateSelect?.value || "";
         const freshOptions = getAvailableFilterOptions(rawRecords, this.context, {
-          source: selectedSource,
+          sources: currentSources,
           year: selectedYear,
           month: monthSelect?.value || "all",
         });
@@ -1377,7 +1487,24 @@
         if (dateSelect) dateSelect.value = "";
         updateDependentOptions();
       });
-      sourceSelect?.addEventListener("change", () => {
+      sourceCheckboxes.forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const checkedCount = sourceCheckboxes.filter((item) => item.checked).length;
+          if (checkedCount === 0) {
+            cb.checked = true;
+            syncSourceUi("Cần chọn ít nhất 1 loại vấn đề để trình chiếu.");
+            return;
+          }
+          syncSourceUi("");
+          if (dateSelect) dateSelect.value = "";
+          updateDependentOptions(true, true);
+        });
+      });
+      selectAllSourcesBtn?.addEventListener("click", () => {
+        sourceCheckboxes.forEach((cb) => {
+          cb.checked = true;
+        });
+        syncSourceUi("");
         if (dateSelect) dateSelect.value = "";
         updateDependentOptions(true, true);
       });
@@ -1388,8 +1515,10 @@
       if (!form) return;
 
       const getVal = (name) => form.querySelector(`[name="${name}"]`)?.value ?? "";
+      const checkedSources = [...form.querySelectorAll('input[name="sources"]:checked')].map((cb) => cb.value);
 
-      this.settings.source = getLiveSource({ source: getVal("source") });
+      this.settings.sources = normalizeLiveSources({ sources: checkedSources });
+      this.settings.source = deriveLegacySource(this.settings.sources);
       this.settings.year = getVal("year") || "";
       this.settings.month = getVal("month") || "all";
       this.settings.date = getVal("date") || "";
@@ -1410,7 +1539,7 @@
     }
 
     handleResetSettings() {
-      this.settings = { ...DEFAULT_SETTINGS };
+      this.settings = { ...DEFAULT_SETTINGS, sources: [...DEFAULT_SETTINGS.sources] };
       saveSettings(this.settings);
       this.populateSettingsForm();
     }
@@ -1460,7 +1589,10 @@
 
   // Export cho Node.js testing và global scope
   const api = {
+    ALL_LIVE_SOURCES,
     DEFAULT_SETTINGS,
+    isSelfSafetyRecord,
+    normalizeLiveSources,
     normalizeIssueStatus,
     getStatusPriority,
     getRankPriority,

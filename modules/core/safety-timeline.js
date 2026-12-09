@@ -14,7 +14,15 @@
     return normalized;
   }
   function autoClosedForImprovementResponse(record, previous) {
-    if (!record || !previous) return false;
+    if (!record) return false;
+    if (!previous) {
+      const savedPreviousStatus = status(record.improvementResponsePreviousStatus);
+      return ["open", "in_progress"].includes(savedPreviousStatus)
+        && status(record.issueStatus) === "closed"
+        && String(record.improvementContent || "").trim().length > 0
+        && !(record.countermeasureDate || "")
+        && !(record.completedDate || "");
+    }
     const previousStatus = status(previous.issueStatus) || "open";
     return ["open", "in_progress"].includes(previousStatus)
       && status(record.issueStatus) === "closed"

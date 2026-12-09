@@ -236,3 +236,13 @@ test("findings require an open period, with support for the legacy active-period
   await service.writeData({ operation: "set", path: "activePeriodId", value: "p" }, { account: { role: "admin" } });
   await service.writeData(command, user);
 });
+
+test("five-s-findings-page defaults Ngày kiểm tra to today on create (never copies old Zone inspectionDate)", async () => {
+  const src = await fs.readFile(path.join(__dirname, "..", "modules", "pages", "five-s-findings-page.js"), "utf8");
+  assert.ok(!src.includes("getMobileAreaDate("), "Mobile findings form must NOT overwrite today's date with an older record date");
+  assert.ok(!src.includes("getAreaInspectionDate("), "Desktop findings modal must NOT overwrite today's date with an older record date");
+  assert.ok(
+    src.includes("let initialDate = (editing ? record?.inspectionDate : null) || ctx.todayIsoDate();"),
+    "Desktop findings modal must default Ngày kiểm tra to ctx.todayIsoDate() when creating new"
+  );
+});

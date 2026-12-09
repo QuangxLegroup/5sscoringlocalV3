@@ -354,6 +354,8 @@
     catalogPersonZonesField: document.getElementById("catalog-person-zones-field"),
     catalogPersonZonesLabel: document.getElementById("catalog-person-zones-label"),
     catalogPersonZoneList: document.getElementById("catalog-person-zone-list"),
+    catalogEmployeeRoleFilters: document.getElementById("catalog-employee-role-filters"),
+    catalogEmployeeSearch: document.getElementById("catalog-employee-search"),
     scorerList: document.getElementById("scorer-list"),
     departmentHeadEmailForm: document.getElementById("department-head-email-form"),
     departmentHeadEmailName: document.getElementById("department-head-email-name"),
@@ -374,6 +376,7 @@
     areaAssessorsCheckList: document.getElementById("area-assessors-check-list"),
     areaHighlight: document.getElementById("area-highlight"),
     areaHighlightField: document.getElementById("area-highlight-field"),
+    catalogAreaSearch: document.getElementById("catalog-area-search"),
     areaList: document.getElementById("area-list"),
     safetyDepartmentGroupsPanel: document.getElementById("safety-department-groups-panel"),
     safetyDepartmentGroupsForm: document.getElementById("safety-department-groups-form"),
@@ -401,6 +404,8 @@
     accountUsername: document.getElementById("account-username"),
     accountDisplayName: document.getElementById("account-display-name"),
     accountPassword: document.getElementById("account-password"),
+    accountRoleFilters: document.getElementById("account-role-filters"),
+    accountListSearch: document.getElementById("account-list-search"),
     accountList: document.getElementById("account-list"),
     viewerAccountForm: document.getElementById("viewer-account-form"),
     viewerAccountName: document.getElementById("viewer-account-name"),
@@ -440,6 +445,13 @@
   let activeCatalogScope = FIVE_S_PERIOD_TYPE;
   let activeAccountScope = FIVE_S_PERIOD_TYPE;
   let expandedCatalogScope = "";
+  let catalogEmployeeRoleFilter = "all";
+  let catalogEmployeeSearchQuery = "";
+  let catalogEmployeeCodeSortDir = "asc";
+  let catalogAreaSearchQuery = "";
+  let accountRoleFilter = "all";
+  let accountSearchQuery = "";
+  let accountCodeSortDir = "asc";
   let expandedAccountScope = "";
   let activeHistoryScope = SAFETY_PERIOD_TYPE;
   let expandedHistoryScope = SAFETY_PERIOD_TYPE;
@@ -495,12 +507,16 @@
     accounts: "/accounts",
     "mobile-5s": "/mobile/5s",
     "mobile-safety": "/mobile/safety",
+    "mobile-self-safety": "/mobile/self-safety",
     "audit-log": "/audit-log",
     "guide-setup": "/guide-setup",
     "safety-live": "/safety-live",
   });
+  const SAFETY_EVALUATION_MODE_ASSESSMENT = "assessment";
+  const SAFETY_EVALUATION_MODE_SELF = "self";
   const SAFETY_REPORT_OPTIONS = Object.freeze([
     { id: "assessment", route: "/safety/danh-gia-an-toan", title: "ĐÁNH GIÁ AN TOÀN" },
+    { id: "self-assessment", route: "/safety/tu-danh-gia-an-toan", title: "TỰ ĐÁNH GIÁ AN TOÀN" },
     { id: "identification", route: "/safety/tong-hop-nhan-dien-nguy-co", title: "TỔNG HỢP NHẬN DIỆN NGUY CƠ MẤT AN TOÀN NHÀ MÁY" },
     { id: "factory", route: "/safety/tong-hop-nguy-co-nha-may", title: "TỔNG HỢP NGUY CƠ MẤT AN TOÀN NHÀ MÁY" },
   ]);
@@ -1005,14 +1021,32 @@
     });
   }
 
+  function normalizeSafetyEvaluationMode(mode) {
+    return String(mode || "").trim().toLowerCase() === SAFETY_EVALUATION_MODE_SELF
+      ? SAFETY_EVALUATION_MODE_SELF
+      : SAFETY_EVALUATION_MODE_ASSESSMENT;
+  }
+
+  function isSelfSafetyRecord(record) {
+    return normalizeSafetyEvaluationMode(record?.evaluationMode) === SAFETY_EVALUATION_MODE_SELF;
+  }
+
+  function getActiveSafetyEvaluationMode() {
+    return activeSafetyReport === "self-assessment"
+      ? SAFETY_EVALUATION_MODE_SELF
+      : SAFETY_EVALUATION_MODE_ASSESSMENT;
+  }
+
   function normalizeSafetyRecord(record) {
     const now = new Date().toISOString();
     const rawResponsePreviousStatus = String(record.improvementResponsePreviousStatus || "").trim();
     const responsePreviousStatus = rawResponsePreviousStatus ? normalizeIssueStatus(rawResponsePreviousStatus) : "";
+    const evaluationMode = isSelfSafetyRecord(record) ? SAFETY_EVALUATION_MODE_SELF : "";
     return {
       id: record.id || makeId("safety"),
       periodId: record.periodId || "",
       areaId: record.areaId || "",
+      ...(evaluationMode ? { evaluationMode } : {}),
       issueDate: toIsoDate(record.issueDate || record.date) || "",
       issueLocation: record.issueLocation || "",
       issueDay: record.issueDay || "",
@@ -1062,6 +1096,7 @@
     const fields = [
       "periodId",
       "areaId",
+      "evaluationMode",
       "issueDate",
       "issueLocation",
       "issueDay",
@@ -1915,10 +1950,15 @@
     const item = getItem(slot.itemId);
     const criterion = getCriterion(item, slot.criterionId);
     const areaCode = area?.code || slot.areaId;
+    const cleanCode = String(item?.code || slot.itemId || "").replace(/[()]/g, "").trim();
+    const itemSummary = cleanCode && item?.name
+      ? (criterion?.label && criterion.label !== "Điểm" ? `${cleanCode} ${item.name}, ${criterion.label}` : `${cleanCode} ${item.name}`)
+      : `${item?.code || slot.itemId}${criterion?.label ? ` - ${criterion.label}` : ""}`;
     const target = `Zone ${areaCode} · ${item?.code || slot.itemId}${criterion?.label ? ` - ${criterion.label}` : ""}`;
     const action = !previous ? "Thêm" : !score ? "Xóa" : "Sửa";
     const beforeScore = formatScoreRecord(previous) || "Chưa chấm";
     const afterScore = !score ? "Đã xóa" : formatScoreRecord(score) || "Chưa chấm";
+    const nowIso = new Date().toISOString();
     const details = [];
     if (beforeScore !== afterScore) details.push({ action, label: "Điểm chấm", target, before: beforeScore, after: afterScore });
     if (String(previous?.note || "") !== String(score?.note || "")) {
@@ -1941,7 +1981,7 @@
     }
     return {
       id: makeId("history"),
-      timestamp: new Date().toISOString(),
+      timestamp: nowIso,
       periodId: slot.periodId,
       periodLabel: periodLabel(period),
       userName: getAccountDisplayName(currentUser, FIVE_S_PERIOD_TYPE, slot.periodId),
@@ -1956,12 +1996,29 @@
       criterionLabel: criterion?.label || "",
       beforeLabel: beforeScore,
       afterLabel: afterScore,
-      changeLabel: `${action} điểm 5S · ${target}`,
+      changeLabel: `${action} điểm 5S · Zone ${areaCode} · ${itemSummary}`,
       subjectLabel: "Chấm điểm 5S",
       sectionLabel: "Chấm điểm 5S",
       action,
       auditTarget: target,
-      auditChanges: details.map((detail) => ({ ...detail, section: "Chấm điểm 5S", scope: FIVE_S_PERIOD_TYPE, periodId: slot.periodId })),
+      auditChanges: details.map((detail) => ({
+        ...detail,
+        section: "Chấm điểm 5S",
+        category: "fiveSScoring",
+        scope: FIVE_S_PERIOD_TYPE,
+        periodId: slot.periodId,
+        timestamp: nowIso,
+        zone: `Zone ${areaCode}`,
+        zoneCode: String(areaCode || ""),
+        itemId: slot.itemId,
+        itemCode: cleanCode,
+        itemName: item?.name || "",
+        criterionId: slot.criterionId,
+        criterionLabel: criterion?.label || "",
+        itemSummary,
+        scoreSource: normalizeScoreSource(slot.scoreSource),
+        scoreDate: slot.scoreDate || "",
+      })),
       scoreSource: slot.scoreSource,
       scoreDate: slot.scoreDate || "",
       scope: FIVE_S_PERIOD_TYPE,
@@ -2024,6 +2081,10 @@
       record.issueStatus = savedPreviousStatus;
       record.improvementResponsePreviousStatus = "";
       return previousStatus !== savedPreviousStatus || currentStatus !== savedPreviousStatus;
+    }
+    if (!previous && currentStatus === "closed" && !record.countermeasureDate && !record.completedDate) {
+      record.improvementResponsePreviousStatus = savedPreviousStatus || "open";
+      return true;
     }
     if (responseContent === previousResponseContent && !savedPreviousStatus) return false;
     if (savedPreviousStatus || ["open", "in_progress"].includes(previousStatus) || ["open", "in_progress"].includes(currentStatus)) {
@@ -2165,13 +2226,14 @@
     }
     const area = getAreaForPeriod(record.periodId, record.areaId);
     const areaCode = area?.code || String(record.issueLocation || "").replace(/^zone\s*/i, "").trim();
+    const isSelfRecord = String(record.evaluationMode || "").trim().toLowerCase() === "self";
     const details = buildSafetyAuditDetails(previous, record, areaCode);
     if (details.length) {
       await logDetailedHistoryChange({
-        sectionLabel: "Đánh giá an toàn",
+        sectionLabel: isSelfRecord ? "Tự đánh giá an toàn" : "Đánh giá an toàn",
         action: previous ? "Sửa" : "Thêm",
         target: `Zone ${areaCode || "?"}`,
-        summary: `${previous ? "Sửa" : "Thêm"} báo cáo AT Zone ${areaCode || "?"}`,
+        summary: `${previous ? "Sửa" : "Thêm"} ${isSelfRecord ? "tự đánh giá AT" : "báo cáo AT"} Zone ${areaCode || "?"}`,
         before: previous ? String(previous.note || "") : "",
         after: String(record.note || ""),
         scope: SAFETY_PERIOD_TYPE,
@@ -2225,7 +2287,7 @@
     const area = getAreaForPeriod(record.periodId, record.areaId);
     const label = field === "afterPhotoAnnotations" ? "Nét khoanh ảnh sau cải tiến" : "Nét khoanh ảnh hiện trường";
     await logDetailedHistoryChange({
-      sectionLabel: "Đánh giá an toàn",
+      sectionLabel: String(record.evaluationMode || "").trim().toLowerCase() === "self" ? "Tự đánh giá an toàn" : "Đánh giá an toàn",
       action: nextAnnotations.length ? "Sửa" : "Xóa",
       target: `Zone ${area?.code || "?"}`,
       summary: `${nextAnnotations.length ? "Sửa" : "Xóa"} ${label} · Zone ${area?.code || "?"}`,
@@ -2335,11 +2397,12 @@
     if (!record) return;
     const area = getAreaForPeriod(record.periodId, record.areaId);
     const areaCode = area?.code || String(record.issueLocation || "").replace(/^zone\s*/i, "").trim();
+    const isSelfRecord = String(record.evaluationMode || "").trim().toLowerCase() === "self";
     await logDetailedHistoryChange({
-      sectionLabel: "Đánh giá an toàn",
+      sectionLabel: isSelfRecord ? "Tự đánh giá an toàn" : "Đánh giá an toàn",
       action: "Xóa",
       target: `Zone ${areaCode || "?"}`,
-      summary: `Xóa báo cáo AT Zone ${areaCode || "?"}`,
+      summary: `Xóa ${isSelfRecord ? "tự đánh giá AT" : "báo cáo AT"} Zone ${areaCode || "?"}`,
       before: String(record.note || ""),
       after: "Đã xóa",
       scope: SAFETY_PERIOD_TYPE,
@@ -2374,11 +2437,12 @@
       : (state.deletedSafetyRecords || []).filter((item) => item.id !== deletedMarker.id);
     const area = getAreaForPeriod(recordCopy.periodId, recordCopy.areaId);
     const areaCode = area?.code || String(recordCopy.issueLocation || "").replace(/^zone\s*/i, "").trim();
+    const isSelfRecord = String(recordCopy.evaluationMode || "").trim().toLowerCase() === "self";
     await logDetailedHistoryChange({
-      sectionLabel: "Đánh giá an toàn",
+      sectionLabel: isSelfRecord ? "Tự đánh giá an toàn" : "Đánh giá an toàn",
       action: "Xóa",
       target: `Zone ${areaCode || "?"}`,
-      summary: `Xóa báo cáo AT Zone ${areaCode || "?"}`,
+      summary: `Xóa ${isSelfRecord ? "tự đánh giá AT" : "báo cáo AT"} Zone ${areaCode || "?"}`,
       before: String(recordCopy.note || ""),
       after: "Đã xóa",
       scope: SAFETY_PERIOD_TYPE,
@@ -2488,15 +2552,23 @@
     if (before && after && before === after) {
       return false;
     }
+    if ((before === "" || before === "(trống)") && after === "(trống)") {
+      return false;
+    }
+    if (before === "(trống)" && after === "") {
+      return false;
+    }
     return true;
   }
 
   function getAuditChanges(entry) {
     const inferredScope = entry?.scope ? normalizeCatalogType(entry.scope) : getHistoryEntryScope(entry);
+    const entryTimestamp = String(entry?.sessionLastChangedAt || entry?.timestamp || "");
     if (Array.isArray(entry?.changes) && entry.changes.length) {
       return entry.changes
         .filter(isMeaningfulAuditItem)
         .map((change) => ({
+          ...change,
           // A legacy session can contain mixed domains. Its top-level category
           // must not be copied onto every change in the session.
           category: String(change.category || (entry.changes.length === 1 ? entry.category : "") || ""),
@@ -2508,12 +2580,14 @@
           after: String(change.after || ""),
           scope: change.scope ? normalizeCatalogType(change.scope) : inferredScope,
           periodId: String(change.periodId || entry.periodId || ""),
+          timestamp: String(change.timestamp || entryTimestamp),
         }));
     }
     if (Array.isArray(entry?.auditChanges) && entry.auditChanges.length) {
       return entry.auditChanges
         .filter(isMeaningfulAuditItem)
         .map((change) => ({
+          ...change,
           category: String(change.category || (entry.auditChanges.length === 1 ? entry.category : "") || ""),
           section: String(change.section || entry.sectionLabel || entry.subjectLabel || "Dữ liệu"),
           action: ["Thêm", "Sửa", "Xóa"].includes(change.action) ? change.action : getAuditAction(entry),
@@ -2523,6 +2597,7 @@
           after: String(change.after || ""),
           scope: change.scope ? normalizeCatalogType(change.scope) : inferredScope,
           periodId: String(change.periodId || entry.periodId || ""),
+          timestamp: String(change.timestamp || entryTimestamp),
         }));
     }
     return [{
@@ -2535,6 +2610,15 @@
       after: String(entry?.afterLabel || ""),
       scope: inferredScope,
       periodId: String(entry?.periodId || ""),
+      timestamp: entryTimestamp,
+      ...(entry?.itemId ? { itemId: String(entry.itemId) } : {}),
+      ...(entry?.itemCode ? { itemCode: String(entry.itemCode) } : {}),
+      ...(entry?.itemName ? { itemName: String(entry.itemName) } : {}),
+      ...(entry?.criterionId ? { criterionId: String(entry.criterionId) } : {}),
+      ...(entry?.criterionLabel ? { criterionLabel: String(entry.criterionLabel) } : {}),
+      ...(entry?.scoreSource ? { scoreSource: String(entry.scoreSource) } : {}),
+      ...(entry?.scoreDate ? { scoreDate: String(entry.scoreDate) } : {}),
+      ...(entry?.areaCode ? { zone: `Zone ${entry.areaCode}`, zoneCode: String(entry.areaCode) } : {}),
     }];
   }
 
@@ -4173,6 +4257,22 @@
       && getAccountRolesForType(account, FIVE_S_PERIOD_TYPE).includes(ROLE_ZONE_OWNER);
   }
 
+  function canAddSelfSafetyEvaluation(account, periodId = getActivePeriodId(SAFETY_PERIOD_TYPE)) {
+    if (!account || isViewerAccount(account)) return false;
+    if (isAdminAccount(account)) return true;
+    const safetyPeriodId = periodId || getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    if (normalizeAccountRole(account.role) === ROLE_ZONE_OWNER) return true;
+    if (typeof getAccountRoleForType === "function") {
+      if (getAccountRoleForType(account, SAFETY_PERIOD_TYPE) === ROLE_ZONE_OWNER) return true;
+      if (getAccountRoleForType(account, FIVE_S_PERIOD_TYPE) === ROLE_ZONE_OWNER) return true;
+    }
+    if (getAccountRolesForType(account, SAFETY_PERIOD_TYPE, safetyPeriodId).includes(ROLE_ZONE_OWNER)) {
+      return true;
+    }
+    return getAccountRolesForType(account, FIVE_S_PERIOD_TYPE, fiveSPeriodId).includes(ROLE_ZONE_OWNER);
+  }
+
   function sameNormalizedText(left, right) {
     return String(left || "").trim().toLowerCase() === String(right || "").trim().toLowerCase();
   }
@@ -4254,6 +4354,14 @@
     if (isAdminAccount(account)) {
       return true;
     }
+    if (
+      String(record.evaluationMode || "").trim().toLowerCase() === "self" &&
+      typeof canAddSelfSafetyEvaluation === "function" &&
+      canAddSelfSafetyEvaluation(account, record.periodId) &&
+      isSafetyRecordOwnedByAccount(record, account)
+    ) {
+      return true;
+    }
     return canUseSafety(account) && isSafetyRecordOwnedByAccount(record, account);
   }
 
@@ -4331,6 +4439,11 @@
       return false;
     }
     if (isAdminAccount(account)) return true;
+    if (String(record.evaluationMode || "").trim().toLowerCase() === "self"
+      && typeof getSelfSafetyOwnedAreaIds === "function"
+      && getSelfSafetyOwnedAreaIds(account, record.periodId, record.issueDate || "").has(record.areaId)) {
+      return true;
+    }
 
     // Reply rights are narrower than general safety access: assessor assignments
     // can span every Zone, but only the manager/head assigned to this Zone may reply.
@@ -4431,7 +4544,8 @@
     return activePeriodId || periods[0]?.id || "";
   }
 
-  function getManagedCatalogAreasForPeriod(account, periodId, catalogType) {
+  function getManagedCatalogAreasForPeriod(account, periodId, catalogType, options) {
+    const includeDepartmentHead = !options || options.includeDepartmentHead !== false;
     const areaIds = new Set();
     const zoneCodes = new Set();
     if (!account) return { areaIds, zoneCodes };
@@ -4446,28 +4560,33 @@
         .map((manager) => manager.id),
     );
     const managerIds = new Set(matchedManagerIds);
-    const isPrimaryZoneOwner = getAccountRoleForType(account, normalizedType) === ROLE_ZONE_OWNER;
-    if (isPrimaryZoneOwner) {
+    const isPrimaryZoneOwner = getAccountRoleForType(account, normalizedType) === ROLE_ZONE_OWNER
+      || normalizeAccountRole(account.role) === ROLE_ZONE_OWNER;
+    if (isPrimaryZoneOwner && matchedManagerIds.size === 0) {
       const primaryManagerId = getAccountPersonId(account, normalizedType);
-      if (primaryManagerId) managerIds.add(primaryManagerId);
+      const primaryManagerObj = primaryManagerId ? managers.find((manager) => manager?.id === primaryManagerId) : null;
+      if (primaryManagerId && (!primaryManagerObj || accountMatchesCatalogPerson(account, primaryManagerObj))) {
+        managerIds.add(primaryManagerId);
+      }
     }
 
     const addArea = (area) => {
       if (!area) return;
       if (area.id) areaIds.add(area.id);
-      const safetyCode = getSafetyAreaCode(area).toLocaleLowerCase("vi");
-      const rawCode = String(area.code || "").trim().toLocaleLowerCase("vi");
-      if (safetyCode) zoneCodes.add(safetyCode);
-      if (rawCode) zoneCodes.add(rawCode);
+      const primaryCode = String(area.code || "").trim().toLocaleLowerCase("vi");
+      const fallbackCode = primaryCode || getSafetyAreaCode(area).toLocaleLowerCase("vi");
+      if (fallbackCode) zoneCodes.add(fallbackCode);
     };
 
     let matchedByScorerId = false;
     areas.forEach((area) => {
-      const isDeptHead = isAreaManagedByDepartmentHead(area, account)
+      const isDeptHead = includeDepartmentHead && (
+        isAreaManagedByDepartmentHead(area, account)
         || Boolean(area.departmentHead && accountMatchesDepartmentHeadPerson(account, {
           name: area.departmentHead,
           employeeCode: area.departmentHeadEmployeeCode,
-        }));
+        }))
+      );
       const isZoneOwnerById = Boolean(area.scorerId && managerIds.has(area.scorerId));
       const isZoneOwnerByName = Boolean(
         !area.scorerId
@@ -4494,22 +4613,22 @@
     return { areaIds, zoneCodes };
   }
 
-  function getManagedZoneScope(account = currentUser, periodId = getActivePeriodId(FIVE_S_PERIOD_TYPE), referenceDate = "") {
+  function getManagedZoneScope(account = currentUser, periodId = getActivePeriodId(FIVE_S_PERIOD_TYPE), referenceDate = "", options) {
     if (!account) {
       return { areaIds: new Set(), zoneCodes: new Set() };
     }
     const primaryType = getCatalogTypeForPeriod(periodId);
     const effectivePeriodId = periodId || getActivePeriodId(primaryType);
     const primaryAreas = getAreasForPeriod(effectivePeriodId);
-    const primaryManaged = getManagedCatalogAreasForPeriod(account, effectivePeriodId, primaryType);
+    const primaryManaged = getManagedCatalogAreasForPeriod(account, effectivePeriodId, primaryType, options);
     const dateMatchedPrimaryId = referenceDate ? getCounterpartPeriodIdForReference(primaryType, effectivePeriodId, referenceDate) : "";
     const dateMatchedPrimaryManaged = dateMatchedPrimaryId && dateMatchedPrimaryId !== effectivePeriodId
-      ? getManagedCatalogAreasForPeriod(account, dateMatchedPrimaryId, primaryType)
+      ? getManagedCatalogAreasForPeriod(account, dateMatchedPrimaryId, primaryType, options)
       : { areaIds: new Set(), zoneCodes: new Set() };
     const counterpartType = primaryType === SAFETY_PERIOD_TYPE ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
     const counterpartPeriodId = getCounterpartPeriodIdForReference(counterpartType, effectivePeriodId, referenceDate);
     const counterpartManaged = counterpartPeriodId
-      ? getManagedCatalogAreasForPeriod(account, counterpartPeriodId, counterpartType)
+      ? getManagedCatalogAreasForPeriod(account, counterpartPeriodId, counterpartType, options)
       : { areaIds: new Set(), zoneCodes: new Set() };
 
     const zoneCodes = new Set([...primaryManaged.zoneCodes, ...dateMatchedPrimaryManaged.zoneCodes, ...counterpartManaged.zoneCodes]);
@@ -4522,6 +4641,46 @@
       }
     });
     return { areaIds, zoneCodes };
+  }
+
+  function getSelfSafetyOwnedAreaIds(account = currentUser, periodId = getActivePeriodId(SAFETY_PERIOD_TYPE), referenceDate = "") {
+    const effectivePeriodId = periodId || getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const reportableAreas = getAreasForPeriod(effectivePeriodId).filter(isReportableSafetyArea);
+    if (!account || isViewerAccount(account)) {
+      return new Set();
+    }
+    if (isAdminAccount(account)) {
+      return new Set(reportableAreas.map((area) => area.id));
+    }
+    const activeFiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE)
+      || getCounterpartPeriodIdForReference(FIVE_S_PERIOD_TYPE, effectivePeriodId, referenceDate);
+    const fiveSAreas = activeFiveSPeriodId ? getAreasForPeriod(activeFiveSPeriodId) : [];
+    const fiveSAllCodes = new Set(
+      fiveSAreas
+        .map((area) => String(area?.code || area?.templateCode || "").trim().toLocaleLowerCase("vi"))
+        .filter(Boolean),
+    );
+    const fiveSOwned = activeFiveSPeriodId
+      ? getManagedCatalogAreasForPeriod(account, activeFiveSPeriodId, FIVE_S_PERIOD_TYPE, { includeDepartmentHead: false })
+      : { areaIds: new Set(), zoneCodes: new Set() };
+    const safetyOwned = getManagedCatalogAreasForPeriod(account, effectivePeriodId, SAFETY_PERIOD_TYPE, { includeDepartmentHead: false });
+
+    const ownedIds = new Set();
+    reportableAreas.forEach((area) => {
+      const codeKey = String(area?.code || area?.templateCode || "").trim().toLocaleLowerCase("vi");
+      if (codeKey && fiveSAllCodes.has(codeKey)) {
+        // Active 5S catalog is the single source of truth for Zones present in 5S.
+        if (fiveSOwned.zoneCodes.has(codeKey)) {
+          ownedIds.add(area.id);
+        }
+        return;
+      }
+      // AT-only Zones (e.g. Nhà sắt, Kế toán) or environments without an active 5S period fall back to Safety catalog.
+      if (safetyOwned.areaIds.has(area.id) || (codeKey && safetyOwned.zoneCodes.has(codeKey))) {
+        ownedIds.add(area.id);
+      }
+    });
+    return ownedIds;
   }
 
   function getManagedAreaIds(account = currentUser, periodId = getActivePeriodId(FIVE_S_PERIOD_TYPE), referenceDate = "") {
@@ -4719,7 +4878,7 @@
       return account.displayName || account.name || account.username || "";
     }
     if (isViewerAccount(account)) {
-      return account.name || account.displayName || account.username || "";
+      return account.displayName || account.name || account.username || "";
     }
     if (isDepartmentHeadAccount(account)) {
       return account.displayName || account.departmentHeadName || account.name || account.username || "";
@@ -4737,7 +4896,11 @@
   }
 
   function getAreaResponsibleNameForPeriod(periodId, area) {
-    return area?.responsibleName || getManagerForPeriod(periodId, area?.scorerId)?.name || "Chưa phân quyền";
+    if (!area) return "Chưa phân quyền";
+    if (area.scorerId) {
+      return getManagerForPeriod(periodId, area.scorerId)?.name || area.responsibleName || area.scorerName || "Chưa phân quyền";
+    }
+    return "Chưa phân quyền";
   }
 
   function getAreaDepartmentHeadEmailsForPeriod(periodId, area) {
@@ -5589,6 +5752,199 @@
     getMutableManagers(type).splice(0, getMutableManagers(type).length, ...rootManagers);
   }
 
+  async function syncFiveSAssignmentsToSafety(options) {
+    if (!isAdminAccount(currentUser)) return false;
+    const opts = options || {};
+    const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
+    if (!fiveSPeriodId || !safetyPeriodId) return false;
+    const safetyPeriod = getPeriod(safetyPeriodId);
+    if (!safetyPeriod) return false;
+
+    const fiveSAreas = getAreasForPeriod(fiveSPeriodId);
+    const fiveSManagers = getPeriodCatalogManagers(FIVE_S_PERIOD_TYPE, fiveSPeriodId);
+    const fiveSContacts = getDepartmentHeadContactsForPeriod(fiveSPeriodId);
+    const safetySnapshot = cloneValue(getMutableCatalogSnapshot(SAFETY_PERIOD_TYPE, safetyPeriodId));
+    const existingSafetyManagers = getPeriodCatalogManagers(SAFETY_PERIOD_TYPE, safetyPeriodId);
+    const existingSafetyAreas = cloneValue(getAreasForPeriod(safetyPeriodId));
+    const existingSafetyContacts = getDepartmentHeadContactsForPeriod(safetyPeriodId);
+    const safetyAssessors = getPeriodCatalogAssessors(SAFETY_PERIOD_TYPE, safetyPeriodId);
+    const safetyAssessorNameById = new Map(safetyAssessors.map((item) => [item.id, item.name || ""]));
+
+    const managerIdentityKey = (person) => {
+      const code = employeeCodeKey(person?.employeeCode);
+      if (code) return `code:${code}`;
+      const name = String(person?.name || "").trim().toLocaleLowerCase("vi");
+      return name ? `name:${name}` : "";
+    };
+    const existingSafetyManagerByKey = new Map();
+    existingSafetyManagers.forEach((item) => {
+      const key = managerIdentityKey(item);
+      if (key && !existingSafetyManagerByKey.has(key)) existingSafetyManagerByKey.set(key, item);
+    });
+
+    const syncedSafetyManagers = [];
+    const fiveSManagerIdToSafetyManager = new Map();
+    const seenManagerKeys = new Set();
+    fiveSManagers.forEach((mgr) => {
+      if (!mgr?.id || !mgr?.name) return;
+      const key = managerIdentityKey(mgr);
+      const matched = (key && existingSafetyManagerByKey.get(key))
+        || existingSafetyManagers.find((item) => item.id === mgr.id)
+        || null;
+      let target = syncedSafetyManagers.find((item) => (key && managerIdentityKey(item) === key) || item.id === (matched?.id || mgr.id));
+      if (!target) {
+        target = {
+          ...(matched || {}),
+          id: matched?.id || mgr.id,
+          name: mgr.name,
+          employeeCode: mgr.employeeCode || matched?.employeeCode || "",
+          emails: Array.isArray(mgr.emails) && mgr.emails.length ? [...mgr.emails] : (Array.isArray(matched?.emails) ? [...matched.emails] : []),
+          createdAt: matched?.createdAt || mgr.createdAt || new Date().toISOString(),
+        };
+        syncedSafetyManagers.push(target);
+        if (key) seenManagerKeys.add(key);
+      }
+      fiveSManagerIdToSafetyManager.set(mgr.id, target);
+    });
+
+    const fiveSAreaByCode = new Map();
+    fiveSAreas.forEach((area) => {
+      const codeKey = String(area?.code || "").trim().toLocaleLowerCase("vi");
+      if (codeKey) fiveSAreaByCode.set(codeKey, area);
+    });
+
+    const renamedFromKey = String(opts.renamedFromCode || "").trim().toLocaleLowerCase("vi");
+    const renamedToCode = String(opts.renamedToCode || "").trim();
+    const assessorMap = opts.safetyAssessorIdsByCode instanceof Map ? opts.safetyAssessorIdsByCode : null;
+
+    const syncOneSafetyArea = (area) => {
+      const copy = { ...area };
+      let codeKey = String(copy.code || "").trim().toLocaleLowerCase("vi");
+      if (renamedFromKey && renamedToCode && codeKey === renamedFromKey) {
+        copy.code = renamedToCode;
+        copy.templateCode = renamedToCode;
+        codeKey = renamedToCode.toLocaleLowerCase("vi");
+      }
+      const source5S = fiveSAreaByCode.get(codeKey);
+      if (source5S) {
+        copy.departmentHead = source5S.departmentHead || "";
+        copy.departmentHeadEmployeeCode = source5S.departmentHeadEmployeeCode || "";
+        const mappedManager = source5S.scorerId ? fiveSManagerIdToSafetyManager.get(source5S.scorerId) : null;
+        if (mappedManager) {
+          copy.scorerId = mappedManager.id;
+          copy.scorerName = mappedManager.name;
+          copy.responsibleName = mappedManager.name;
+        } else {
+          copy.scorerId = "";
+          copy.scorerName = "";
+          copy.responsibleName = "";
+        }
+      }
+      if (assessorMap && assessorMap.has(codeKey)) {
+        const nextIds = [...new Set((assessorMap.get(codeKey) || []).filter(Boolean))];
+        copy.assessorIds = nextIds;
+        copy.assessorId = nextIds[0] || "";
+        copy.assessorName = nextIds[0] ? (safetyAssessorNameById.get(nextIds[0]) || "") : "";
+      }
+      return copy;
+    };
+
+    const nextSafetyAreas = existingSafetyAreas.map(syncOneSafetyArea);
+    const existingSafetyCodes = new Set(nextSafetyAreas.map((area) => String(area?.code || "").trim().toLocaleLowerCase("vi")));
+    const createCode = String(opts.createMissingCode || "").trim();
+    if (createCode) {
+      const createKey = createCode.toLocaleLowerCase("vi");
+      const source5S = fiveSAreaByCode.get(createKey);
+      if (source5S && !existingSafetyCodes.has(createKey)) {
+        const mappedManager = source5S.scorerId ? fiveSManagerIdToSafetyManager.get(source5S.scorerId) : null;
+        const nextIds = assessorMap && assessorMap.has(createKey)
+          ? [...new Set((assessorMap.get(createKey) || []).filter(Boolean))]
+          : [];
+        nextSafetyAreas.push({
+          id: makeId("safety-area"),
+          order: Math.max(0, ...nextSafetyAreas.map((item) => Number(item.order) || 0)) + 1,
+          code: source5S.code,
+          templateCode: source5S.code,
+          departmentHead: source5S.departmentHead || "",
+          departmentHeadEmployeeCode: source5S.departmentHeadEmployeeCode || "",
+          summaryGroup: source5S.summaryGroup || source5S.departmentHead || "",
+          scorerId: mappedManager?.id || "",
+          scorerName: mappedManager?.name || "",
+          responsibleName: mappedManager?.name || "",
+          assessorId: nextIds[0] || "",
+          assessorIds: nextIds,
+          assessorName: nextIds[0] ? (safetyAssessorNameById.get(nextIds[0]) || "") : "",
+          highlight: false,
+          safetyTarget: "",
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    const syncedContactsMap = new Map();
+    const contactKey = (item) => {
+      const code = employeeCodeKey(item?.employeeCode);
+      if (code) return `code:${code}`;
+      return departmentHeadKey(item?.name);
+    };
+    existingSafetyContacts.forEach((contact) => {
+      const key = contactKey(contact);
+      if (key) syncedContactsMap.set(key, { ...contact, emails: [...(contact.emails || [])] });
+    });
+    fiveSContacts.forEach((contact) => {
+      const key = contactKey(contact);
+      if (!key) return;
+      const existing = syncedContactsMap.get(key);
+      const fiveSEmails = normalizeEmailList(contact.emails || []);
+      const existingEmails = normalizeEmailList(existing?.emails || []);
+      const nextEmails = opts.syncEmails ? fiveSEmails : (fiveSEmails.length ? fiveSEmails : existingEmails);
+      syncedContactsMap.set(key, {
+        ...(existing || {}),
+        id: existing?.id || contact.id || makeId("safety-department-head"),
+        name: contact.name,
+        employeeCode: contact.employeeCode || existing?.employeeCode || "",
+        emails: nextEmails,
+        createdAt: existing?.createdAt || contact.createdAt || new Date().toISOString(),
+      });
+    });
+    const nextSafetyContacts = normalizeDepartmentHeadContacts(
+      [...syncedContactsMap.values()],
+      nextSafetyAreas,
+      syncedSafetyManagers,
+    );
+
+    safetySnapshot.areas = cloneValue(nextSafetyAreas);
+    safetySnapshot.managers = cloneValue(syncedSafetyManagers);
+    safetySnapshot.departmentHeadContacts = cloneValue(nextSafetyContacts);
+    if (safetySnapshot.safetyAreas) safetySnapshot.safetyAreas = cloneValue(nextSafetyAreas);
+    if (safetySnapshot.safetyManagers) safetySnapshot.safetyManagers = cloneValue(syncedSafetyManagers);
+    if (safetySnapshot.safetyDepartmentHeadContacts) safetySnapshot.safetyDepartmentHeadContacts = cloneValue(nextSafetyContacts);
+
+    const rootSafetyAreas = cloneValue(getMutableAreas(SAFETY_PERIOD_TYPE)).map(syncOneSafetyArea);
+    if (createCode) {
+      const createKey = createCode.toLocaleLowerCase("vi");
+      if (!rootSafetyAreas.some((area) => String(area?.code || "").trim().toLocaleLowerCase("vi") === createKey)) {
+        const created = nextSafetyAreas.find((area) => String(area?.code || "").trim().toLocaleLowerCase("vi") === createKey);
+        if (created) rootSafetyAreas.push(cloneValue(created));
+      }
+    }
+
+    const updates = {
+      [`periods/${safetyPeriodId}/settingsSnapshot`]: safetySnapshot,
+      [catalogDbPath(SAFETY_PERIOD_TYPE, "areas")]: rootSafetyAreas,
+      [catalogDbPath(SAFETY_PERIOD_TYPE, "managers")]: cloneValue(syncedSafetyManagers),
+      [catalogDbPath(SAFETY_PERIOD_TYPE, "departmentHeadContacts")]: cloneValue(nextSafetyContacts),
+    };
+
+    await dbRef("").update(updates, { allowZoneManagerReassignment: true });
+    safetyPeriod.settingsSnapshot = safetySnapshot;
+    state.safetyAreas = rootSafetyAreas;
+    state.safetyManagers = cloneValue(syncedSafetyManagers);
+    state.safetyDepartmentHeadContacts = cloneValue(nextSafetyContacts);
+    return true;
+  }
+
   function setAssessorAreaIds(assessorId, targetAreaIds, type = activeCatalogScope, periodId = getActivePeriodId(type)) {
     if (!assessorId) {
       return {};
@@ -5700,8 +6056,14 @@
 
   function getIssueRecords(periodId, options = {}) {
     const areaId = options.areaId || "";
+    const evaluationMode = String(options.evaluationMode || "assessment").trim().toLowerCase();
+    const matchesMode = (record) => {
+      if (evaluationMode === "all") return true;
+      const isSelf = String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+      return evaluationMode === "self" ? isSelf : !isSelf;
+    };
     return (state.safetyRecords || [])
-      .filter((record) => record.periodId === periodId)
+      .filter((record) => record.periodId === periodId && matchesMode(record))
       .map((record) => ({
         score: record,
         area: getAreaForPeriod(record.periodId, record.areaId),
@@ -5740,7 +6102,14 @@
 
   function getSafetyRowsForYear(year, options = {}) {
     const areaId = options.areaId || "";
+    const evaluationMode = String(options.evaluationMode || "assessment").trim().toLowerCase();
+    const matchesMode = (record) => {
+      if (evaluationMode === "all") return true;
+      const isSelf = String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+      return evaluationMode === "self" ? isSelf : !isSelf;
+    };
     return (state.safetyRecords || [])
+      .filter(matchesMode)
       .map((record) => ({
         score: record,
         area: getAreaForPeriod(record.periodId, record.areaId, record.issueLocation),
@@ -5757,9 +6126,16 @@
       });
   }
 
-  function getSafetyTimeline(year, areaIds = null) {
+  function getSafetyTimeline(year, areaIds = null, options = {}) {
+    const evaluationMode = String(options.evaluationMode || "assessment").trim().toLowerCase();
+    const matchesMode = (record) => {
+      if (evaluationMode === "all") return true;
+      const isSelf = String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+      return evaluationMode === "self" ? isSelf : !isSelf;
+    };
     const records = (state.safetyRecords || [])
       .filter((record) => {
+        if (!matchesMode(record)) return false;
         const area = getAreaForPeriod(record.periodId, record.areaId, record.issueLocation);
         return area && isReportableSafetyArea(area) && (!areaIds || areaIds.has(area.id) || areaIds.has(String(area.code)));
       })
@@ -5772,24 +6148,32 @@
   }
 
   function getSafetyFilterYears(options = {}) {
-    const years = (state.safetyRecords || [])
+    const evaluationMode = String(options.evaluationMode || "assessment").trim().toLowerCase();
+    const matchesMode = (record) => {
+      if (evaluationMode === "all") return true;
+      const isSelf = String(record?.evaluationMode || "").trim().toLowerCase() === "self";
+      return evaluationMode === "self" ? isSelf : !isSelf;
+    };
+    const scopedRecords = (state.safetyRecords || []).filter(matchesMode);
+    const years = scopedRecords
       .filter((record) => {
         const area = getAreaForPeriod(record.periodId, record.areaId, record.issueLocation);
         return area && isReportableSafetyArea(area) && (!options.areaId || area.id === options.areaId || String(area.code) === String(options.areaId));
       })
       .map((record) => getSafetyRecordIssueYear(record, getPeriod(record.periodId)))
       .filter((year) => Number.isInteger(year));
-    const actualYears = (state.safetyRecords || []).filter((record) => !options.areaId || record.areaId === options.areaId)
+    const actualYears = scopedRecords.filter((record) => !options.areaId || record.areaId === options.areaId)
       .flatMap((record) => [record.countermeasureDate, record.completedDate])
       .filter((value) => window.SafetyTimeline.date(value)).map((value) => Number(value.slice(0, 4)));
     return [...new Set([...years, ...actualYears, new Date().getFullYear()])].sort((a, b) => b - a);
   }
 
   function getSafetyFilterMonths(year, options = {}) {
-    const months = getSafetyRowsForYear(year, { areaId: options.areaId || "" })
+    const evaluationMode = String(options.evaluationMode || "assessment").trim().toLowerCase();
+    const months = getSafetyRowsForYear(year, { areaId: options.areaId || "", evaluationMode })
       .map((row) => getSafetyIssueMonth(row))
       .filter((month) => Number.isInteger(month) && month >= 1 && month <= 12);
-    const timeline = getSafetyTimeline(year, options.areaId ? new Set([options.areaId]) : null);
+    const timeline = getSafetyTimeline(year, options.areaId ? new Set([options.areaId]) : null, { evaluationMode });
     const actualMonths = timeline.implemented.map((value, index) => value || timeline.completed[index] ? index + 1 : 0).filter(Boolean);
     const activePeriod = getPeriod(getActivePeriodId(SAFETY_PERIOD_TYPE));
     const activeYear = Number(activePeriod?.year) || new Date().getFullYear();
@@ -6856,8 +7240,12 @@
     if (activeTab === "score-sheets") return "Phiếu 5S theo zone";
     if (activeTab === "audit-log") return "Lịch sử chỉnh sửa";
     if (activeTab === "guide-setup") return "Thiết lập hướng dẫn";
+    if (activeTab === "mobile-self-safety") return "Tự đánh giá an toàn";
     if (activeTab === "safety" || activeTab === "mobile-safety") {
       const report = SAFETY_REPORT_BY_ID[activeSafetyReport];
+      if (report?.id === "self-assessment") {
+        return "Tự đánh giá an toàn";
+      }
       if (report?.id === "identification") {
         return "Tổng hợp nhận diện nguy cơ";
       }
@@ -7122,6 +7510,7 @@
       const canReceiveWarning = canWarnForArea(SAFETY_PERIOD_TYPE, record.periodId, record.areaId);
       const canReceiveResponse = canRespondForArea(SAFETY_PERIOD_TYPE, record.periodId, record.areaId);
       if (!canReceiveWarning && !canReceiveResponse) continue;
+      const isSelfRecord = isSelfSafetyRecord(record);
       const issueCount = Number(record.issueCount) >= 1 ? Number(record.issueCount) : 1;
       const repeated = issueCount >= 3;
       const area = getCachedArea(record.periodId, record.areaId);
@@ -7134,8 +7523,11 @@
             : `safety:${record.id}:new`,
           type: repeated ? "danger" : "warning",
           target: "safety",
+          evaluationMode: isSelfRecord ? SAFETY_EVALUATION_MODE_SELF : SAFETY_EVALUATION_MODE_ASSESSMENT,
           recordId: record.id,
-          title: repeated ? `Vấn đề an toàn · ${issueCount} lần` : "Vấn đề an toàn mới",
+          title: repeated
+            ? `${isSelfRecord ? "Tự đánh giá an toàn" : "Vấn đề an toàn"} · ${issueCount} lần`
+            : (isSelfRecord ? "Tự đánh giá an toàn mới" : "Vấn đề an toàn mới"),
           summary: `${area ? `Zone ${area.code}` : record.issueLocation || "Zone"} · ${String(record.note || record.issueItemLabel || "Mối nguy mới").trim()}`,
           detail: repeated ? "Cảnh báo đỏ · Vấn đề đã được phát hiện từ 3 lần trở lên" : "",
           date: issueDate || record.updatedAt || record.createdAt || "",
@@ -7150,8 +7542,9 @@
           id: "safety-response:" + record.id + ":" + responderId + ":" + notificationFingerprint(response + "|" + responseAt),
           type: "success",
           target: "safety",
+          evaluationMode: isSelfRecord ? SAFETY_EVALUATION_MODE_SELF : SAFETY_EVALUATION_MODE_ASSESSMENT,
           recordId: record.id,
-          title: "Quản lý Zone đã trả lời đối sách an toàn",
+          title: isSelfRecord ? "Quản lý Zone đã trả lời đối sách tự ĐG AT" : "Quản lý Zone đã trả lời đối sách an toàn",
           summary: (area ? "Zone " + area.code : record.issueLocation || "Zone") + " · " + String(record.note || record.issueItemLabel || "Vấn đề an toàn").trim(),
           detail: "Đã có nội dung cải tiến, xử lý: " + response,
           date: responseAt,
@@ -7343,10 +7736,13 @@
         const afterPhotoAttrs = `class="safety-thumb" data-safety-record-id="${escapeHtml(record.id)}" data-safety-photo-field="afterPhotoAnnotations" data-safety-annotations="${escapeHtml(JSON.stringify(record.afterPhotoAnnotations || []))}" data-safety-annotation-editable="${canManageSafetyCountermeasure(record, currentUser) ? "true" : "false"}"`;
         const photos = issueNotificationDetailPhoto("Hình ảnh minh họa hiện trường", record.photoDataUrl, originalPhotoAttrs)
           + issueNotificationDetailPhoto("Ảnh sau cải tiến, xử lý", record.afterPhotoDataUrl, afterPhotoAttrs);
-        openIssueNotificationDetailModal("Chi tiết vấn đề an toàn", `<dl class="issue-notification-detail-grid">${fields}</dl><div class="issue-notification-detail-photos">${photos}</div>`);
+        openIssueNotificationDetailModal(
+          isSelfSafetyRecord(record) ? "Chi tiết tự đánh giá an toàn" : "Chi tiết vấn đề an toàn",
+          `<dl class="issue-notification-detail-grid">${fields}</dl><div class="issue-notification-detail-photos">${photos}</div>`,
+        );
         return;
       }
-      goToSafetyReport("assessment");
+      goToSafetyReport(notification.evaluationMode === SAFETY_EVALUATION_MODE_SELF ? "self-assessment" : "assessment");
     }
   }
 
@@ -7518,22 +7914,22 @@
       if (tab === "mobile-5s") return !isViewer && hasFiveSAccess;
       return hasFiveSAccess;
     }
-    if (["five-s-findings", "mobile-findings", "mobile-safety"].includes(tab)) return true;
+    if (["five-s-findings", "mobile-findings", "mobile-safety", "mobile-self-safety"].includes(tab)) return true;
 
     if (isViewerAccount(currentUser)) {
       return ["home", "summary", "safety", "issue-stats", "safety-live"].includes(tab);
     }
     if (isDepartmentHeadAccount(currentUser)) {
-      return ["home", "assessor", "summary", "safety", "five-s-findings", "issue-stats", "mobile-5s", "mobile-safety", "mobile-findings"].includes(tab);
+      return ["home", "assessor", "summary", "safety", "five-s-findings", "issue-stats", "mobile-5s", "mobile-safety", "mobile-self-safety", "mobile-findings"].includes(tab);
     }
     if (hasAt5sRole(currentUser) && !isAdminAccount(currentUser)) {
-      return ["home", "assessor", "summary", "safety", "five-s-findings", "issue-stats", "mobile-5s", "mobile-safety", "mobile-findings"].includes(tab);
+      return ["home", "assessor", "summary", "safety", "five-s-findings", "issue-stats", "mobile-5s", "mobile-safety", "mobile-self-safety", "mobile-findings"].includes(tab);
     }
 
     if (tab === "assessor" && isAdminAccount(currentUser)) {
       return false;
     }
-    return ["home", "assessor", "summary", "safety", "five-s-findings", "issue-stats", "catalog", "accounts", "audit-log", "guide-setup", "mobile-5s", "mobile-safety", "mobile-findings"].includes(tab);
+    return ["home", "assessor", "summary", "safety", "five-s-findings", "issue-stats", "catalog", "accounts", "audit-log", "guide-setup", "mobile-5s", "mobile-safety", "mobile-self-safety", "mobile-findings"].includes(tab);
   }
 
   function getFallbackTab() {
@@ -7597,17 +7993,26 @@
       if (previousTab === "safety" && activeSafetyReport !== previousSafetyReport) {
         if (elements.safetyYearFilter) elements.safetyYearFilter.value = "";
         if (elements.safetyMonthFilter) elements.safetyMonthFilter.value = "";
+        if (elements.safetyAreaFilter) elements.safetyAreaFilter.value = "";
+        if (elements.safetyStatusFilter) elements.safetyStatusFilter.value = "";
+        if (elements.safetySourceFilter) elements.safetySourceFilter.value = "";
       }
     } else {
       activeSafetyReport = "";
     }
 
-    if (["mobile-5s", "mobile-safety", "mobile-findings"].includes(activeTab)) {
-      const initialTab = activeTab === "mobile-findings" ? "findings" : activeTab === "mobile-5s" ? "5s" : "safety";
+    if (["mobile-5s", "mobile-safety", "mobile-self-safety", "mobile-findings"].includes(activeTab)) {
+      const initialTab = activeTab === "mobile-findings"
+        ? "findings"
+        : activeTab === "mobile-5s"
+          ? "5s"
+          : activeTab === "mobile-self-safety"
+            ? "self-safety"
+            : "safety";
       if (typeof window.openMobilePrototype === "function") {
         window.openMobilePrototype(initialTab, createPageContext(), options.forceMobileOpen ? { force: true } : undefined);
       }
-    } else if (["mobile-5s", "mobile-safety", "mobile-findings"].includes(previousTab)) {
+    } else if (["mobile-5s", "mobile-safety", "mobile-self-safety", "mobile-findings"].includes(previousTab)) {
       if (typeof window.closeMobilePrototype === "function") {
         window.closeMobilePrototype();
       }
@@ -7907,6 +8312,11 @@
       buildMatrixTable,
       canUseSafety,
       canAddSafetyEvaluation,
+      canAddSelfSafetyEvaluation,
+      getSelfSafetyOwnedAreaIds,
+      isSelfSafetyRecord,
+      SAFETY_EVALUATION_MODE_ASSESSMENT,
+      SAFETY_EVALUATION_MODE_SELF,
       isFiveSAssessor,
       isTabAllowed,
       pushRoute,
@@ -8333,20 +8743,21 @@
   }
 
   function syncCatalogAreaFormFields() {
-    const isSafety = normalizeCatalogType(activeCatalogScope) === SAFETY_PERIOD_TYPE;
-    const periodId = getActivePeriodId(activeCatalogScope);
+    const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
 
-    if (elements.areaSummaryGroupField) elements.areaSummaryGroupField.hidden = isSafety;
-    if (elements.areaAssessorField) elements.areaAssessorField.hidden = isSafety;
-    if (elements.areaHighlightField) elements.areaHighlightField.hidden = isSafety;
-    if (elements.areaAssessorsCheckboxField) elements.areaAssessorsCheckboxField.hidden = !isSafety;
+    if (elements.areaSummaryGroupField) elements.areaSummaryGroupField.hidden = false;
+    if (elements.areaAssessorField) elements.areaAssessorField.hidden = false;
+    if (elements.areaHighlightField) elements.areaHighlightField.hidden = false;
+    if (elements.areaAssessorsCheckboxField) elements.areaAssessorsCheckboxField.hidden = false;
 
     if (elements.areaAssessor) {
-      elements.areaAssessor.required = !isSafety;
+      elements.areaAssessor.required = false;
     }
 
-    if (isSafety && elements.areaAssessorsCheckList) {
-      elements.areaAssessorsCheckList.innerHTML = assessorCheckboxListHtml([], activeCatalogScope, periodId);
+    if (elements.areaAssessorsCheckList) {
+      elements.areaAssessorsCheckList.innerHTML = safetyPeriodId
+        ? assessorCheckboxListHtml([], SAFETY_PERIOD_TYPE, safetyPeriodId)
+        : '<p class="field-hint">Chưa có danh mục Assessor AT.</p>';
       refreshSelectAllStates(elements.areaAssessorsCheckList);
     }
   }
@@ -8364,7 +8775,7 @@
 
     if (role === ROLE_ZONE_OWNER) {
       return new Set(areas
-        .filter((area) => !area.scorerId && !area.responsibleName && !area.scorerName)
+        .filter((area) => !area.scorerId)
         .map((area) => area.id)
         .filter(Boolean));
     }
@@ -9275,8 +9686,9 @@
   }
 
   function renderCatalogTab() {
-    renderScopeSwitch(elements.catalogScopeSwitch, expandedCatalogScope, "set-catalog-scope", "Danh mục", elements.catalogScopeDetail);
-    mountScopeDetail(elements.catalogScopeSwitch, elements.catalogScopeDetail, expandedCatalogScope);
+    activeCatalogScope = getActivePeriodId(FIVE_S_PERIOD_TYPE) ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
+    if (elements.catalogScopeSwitch) elements.catalogScopeSwitch.hidden = true;
+    if (elements.catalogScopeDetail) elements.catalogScopeDetail.hidden = false;
     syncCatalogPeriodFields();
     renderPeriodList();
     renderCatalogEmployeeList();
@@ -9294,11 +9706,10 @@
   }
 
   function syncCatalogPeriodFields() {
-    const isSafetyScope = normalizeCatalogType(activeCatalogScope) === SAFETY_PERIOD_TYPE;
-    if (elements.catalogGrid) elements.catalogGrid.classList.toggle("is-safety-scope", isSafetyScope);
-    if (elements.catalogPeriodPanel) elements.catalogPeriodPanel.hidden = isSafetyScope;
-    if (elements.period5SForm) elements.period5SForm.hidden = isSafetyScope;
-    if (elements.period5SList) elements.period5SList.hidden = isSafetyScope;
+    if (elements.catalogGrid) elements.catalogGrid.classList.remove("is-safety-scope");
+    if (elements.catalogPeriodPanel) elements.catalogPeriodPanel.hidden = false;
+    if (elements.period5SForm) elements.period5SForm.hidden = false;
+    if (elements.period5SList) elements.period5SList.hidden = false;
   }
 
   function renderPeriodList() {
@@ -9491,6 +9902,7 @@
   }
 
   function renderScorerList() {
+    if (!elements.scorerList) return;
     const catalogType = activeCatalogScope;
     const periodId = getActivePeriodId(catalogType);
     const areas = getAreasForPeriod(periodId);
@@ -9687,42 +10099,99 @@
   }
 
   function renderAreaList() {
-    const catalogType = activeCatalogScope;
-    const periodId = getActivePeriodId(catalogType);
+    if (!elements.areaList) return;
+    const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const catalogType = fiveSPeriodId ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
+    const periodId = fiveSPeriodId || safetyPeriodId;
     const isSafety = normalizeCatalogType(catalogType) === SAFETY_PERIOD_TYPE;
-    elements.areaList.innerHTML = getAreasForPeriod(periodId)
+    const safetyAreaByCode = new Map(
+      (safetyPeriodId ? getAreasForPeriod(safetyPeriodId) : [])
+        .map((area) => [String(area.code || "").trim().toLocaleLowerCase("vi"), area]),
+    );
+    const query = String(catalogAreaSearchQuery || "").trim().toLocaleLowerCase("vi");
+    const allAreas = getAreasForPeriod(periodId).slice().sort(compareZoneCodesByOrder);
+    const rows = allAreas
       .map((area) => {
-        const assessorNames = getAreaAllAssessorNamesForPeriod(periodId, area, catalogType);
-        const configuredName = getAreaConfiguredAssessorNameForPeriod(periodId, area);
-        const assessorSummary = assessorNames.length
-          ? assessorNames.join(", ")
-          : (configuredName || "chưa phân quyền");
-        const scorerName = getAreaResponsibleNameForPeriod(periodId, area) || "—";
-        const deptHeadName = area.departmentHead || "—";
-
-        const summaryGroupTag = (!isSafety && area.summaryGroup)
-          ? `<span class="catalog-meta-pill pill-group" title="Nhóm tổng điểm">🏷️ ${escapeHtml(area.summaryGroup)}</span>`
+        const assessor5sNames = isSafety ? [] : getAreaAllAssessorNamesForPeriod(periodId, area, FIVE_S_PERIOD_TYPE);
+        const configured5sName = isSafety ? "" : getAreaConfiguredAssessorNameForPeriod(periodId, area);
+        const assessor5sSummary = assessor5sNames.length
+          ? assessor5sNames.join(", ")
+          : (configured5sName || "");
+        const codeKey = String(area.code || "").trim().toLocaleLowerCase("vi");
+        const matchingSafetyArea = isSafety ? area : (safetyAreaByCode.get(codeKey) || null);
+        const assessorSafetyNames = matchingSafetyArea && safetyPeriodId
+          ? getAreaAllAssessorNamesForPeriod(safetyPeriodId, matchingSafetyArea, SAFETY_PERIOD_TYPE)
+          : [];
+        const assessorSafetySummary = assessorSafetyNames.length
+          ? assessorSafetyNames.join(", ")
           : "";
-
-        return `<article class="compact-item catalog-area-item">
-          <div class="compact-main">
-            <div class="compact-title-row">
-              <span class="area-code-badge">Zone ${escapeHtml(area.code)}</span>
-              ${summaryGroupTag}
-            </div>
-            <div class="area-meta-grid">
-              <div class="area-meta-chip"><span class="meta-label">Trưởng phòng:</span> <strong>${escapeHtml(deptHeadName)}</strong></div>
-              <div class="area-meta-chip"><span class="meta-label">Phụ trách:</span> <strong>${escapeHtml(scorerName)}</strong></div>
-              <div class="area-meta-chip area-meta-assessor full-span"><span class="meta-label">Assessor:</span> <span>${escapeHtml(assessorSummary)}</span></div>
-            </div>
-          </div>
-          <div class="compact-actions">
-            <button class="tiny-button" type="button" data-action="edit-area" data-id="${escapeHtml(area.id)}">Sửa</button>
-            <button class="tiny-button danger-text-button" type="button" data-action="delete-area" data-id="${escapeHtml(area.id)}">Xóa</button>
-          </div>
-        </article>`;
+        const scorerName = getAreaResponsibleNameForPeriod(periodId, area) || "";
+        const deptHeadName = String(area.departmentHead || "").trim();
+        const summaryGroup = (!isSafety && area.summaryGroup) ? String(area.summaryGroup).trim() : "";
+        const searchHaystack = `zone ${area.code || ""} ${area.code || ""} ${summaryGroup} ${deptHeadName} ${scorerName} ${assessor5sSummary} ${assessorSafetySummary}`.toLocaleLowerCase("vi");
+        return {
+          area,
+          summaryGroup,
+          deptHeadName,
+          scorerName,
+          assessor5sSummary,
+          assessorSafetySummary,
+          searchHaystack,
+        };
       })
-      .join("");
+      .filter((item) => !query || item.searchHaystack.includes(query));
+
+    const bodyHtml = rows.length
+      ? rows.map(({ area, summaryGroup, deptHeadName, scorerName, assessor5sSummary, assessorSafetySummary }) => `
+        <tr class="catalog-table-row">
+          <td class="col-zone-code">
+            <span class="area-code-badge${area.highlight ? " is-highlighted" : ""}">Zone ${escapeHtml(area.code)}</span>
+          </td>
+          <td class="col-dept-head">
+            ${deptHeadName ? `<strong>${escapeHtml(deptHeadName)}</strong>` : `<span class="catalog-muted-cell">—</span>`}
+          </td>
+          <td class="col-zone-owner">
+            ${scorerName ? `<span class="catalog-role-badge is-role-zoneOwner">${escapeHtml(scorerName)}</span>` : `<span class="catalog-muted-cell">—</span>`}
+          </td>
+          <td class="col-assessor-5s">
+            ${assessor5sSummary ? `<span class="catalog-role-badge is-role-assessor5s">${escapeHtml(assessor5sSummary)}</span>` : `<span class="catalog-muted-cell">Chưa phân quyền</span>`}
+          </td>
+          <td class="col-assessor-at">
+            ${assessorSafetySummary ? `<span class="catalog-role-badge is-role-assessorSafety">${escapeHtml(assessorSafetySummary)}</span>` : `<span class="catalog-muted-cell">Chưa phân quyền</span>`}
+          </td>
+          <td class="col-summary-group">
+            ${summaryGroup ? `<span class="catalog-meta-pill pill-group" title="Nhóm tổng điểm">🏷️ ${escapeHtml(summaryGroup)}</span>` : `<span class="catalog-muted-cell">—</span>`}
+          </td>
+          <td class="col-actions">
+            <div class="catalog-table-actions">
+              <button class="tiny-button" type="button" data-action="edit-area" data-id="${escapeHtml(area.id)}">Sửa</button>
+              <button class="tiny-button danger-text-button" type="button" data-action="delete-area" data-id="${escapeHtml(area.id)}">Xóa</button>
+            </div>
+          </td>
+        </tr>`).join("")
+      : `<tr class="catalog-table-empty-row"><td colspan="7">${allAreas.length ? "Không có Zone nào khớp từ khóa tìm kiếm." : "Chưa có Zone nào trong kỳ đang mở."}</td></tr>`;
+
+    elements.areaList.innerHTML = `
+      <div class="catalog-table-meta">
+        <span>Hiển thị <strong>${rows.length}</strong> / ${allAreas.length} zone · Sắp xếp theo STT tăng dần</span>
+      </div>
+      <div class="catalog-table-wrap catalog-area-table-wrap" data-drag-scroll>
+        <table class="catalog-data-table catalog-area-table" aria-label="Danh sách Zone và trưởng phòng">
+          <thead>
+            <tr>
+              <th class="col-zone-code">Mã Zone</th>
+              <th class="col-dept-head">Trưởng phòng</th>
+              <th class="col-zone-owner">Người phụ trách zone</th>
+              <th class="col-assessor-5s">Assessor 5S</th>
+              <th class="col-assessor-at">Assessor AT</th>
+              <th class="col-summary-group">Nhóm tổng điểm (5S)</th>
+              <th class="col-actions">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>${bodyHtml}</tbody>
+        </table>
+      </div>`;
   }
 
   function renderSafetyDepartmentGroupCatalogPanel() {
@@ -9732,13 +10201,7 @@
       return;
     }
 
-    const isSafetyScope = activeCatalogScope === SAFETY_PERIOD_TYPE;
-    panel.hidden = !isSafetyScope;
-    if (!isSafetyScope) {
-      editor.innerHTML = "";
-      return;
-    }
-
+    panel.hidden = false;
     const periodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
     const snapshot = ensurePeriodSnapshotLocal(periodId);
     editor.innerHTML = safetyDepartmentGroupSettingsHtml(
@@ -9778,7 +10241,7 @@
 
   function getCatalogPersonProfiles() {
     const profiles = new Map();
-    const upsert = (type, person, role, areaIds = []) => {
+    const upsert = (type, person, role, areaIds = [], zoneCodes = []) => {
       const name = String(person?.name || "").trim();
       const employeeCode = String(person?.employeeCode || "").trim();
       if (!name && !employeeCode) return null;
@@ -9787,7 +10250,19 @@
         : `name:${name.toLocaleLowerCase("vi")}`;
       let profile = profiles.get(identityKey);
       if (!profile) {
-        profile = { key: identityKey, employeeCode, name, rolesByType: {}, areaIdsByType: {} };
+        profile = {
+          key: identityKey,
+          employeeCode,
+          name,
+          rolesByType: {},
+          areaIdsByType: {},
+          zoneCodesByRole: {
+            [ROLE_ZONE_OWNER]: new Set(),
+            [ROLE_DEPARTMENT_HEAD]: new Set(),
+            [ROLE_ASSESSOR_5S]: new Set(),
+            [ROLE_ASSESSOR_SAFETY]: new Set(),
+          },
+        };
         profiles.set(identityKey, profile);
       }
       if (employeeCode && !profile.employeeCode) profile.employeeCode = employeeCode;
@@ -9797,36 +10272,76 @@
       profile.rolesByType[scope].add(role);
       profile.areaIdsByType[scope] ||= new Set();
       (areaIds || []).forEach((areaId) => areaId && profile.areaIdsByType[scope].add(areaId));
+      if (profile.zoneCodesByRole[role]) {
+        (zoneCodes || []).forEach((code) => {
+          const clean = String(code || "").trim();
+          if (clean) profile.zoneCodesByRole[role].add(clean);
+        });
+      }
       return profile;
     };
 
-    [FIVE_S_PERIOD_TYPE, SAFETY_PERIOD_TYPE].forEach((type) => {
-      const periodId = getActivePeriodId(type);
-      if (!periodId) return;
-      getPeriodCatalogManagers(type, periodId).forEach((manager) => {
-        upsert(type, manager, ROLE_ZONE_OWNER, getManagerAreaIds(manager.id, periodId));
+    const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
+    // 5S active period is the single canonical source for Zone Manager & Department Head.
+    // Fall back to Safety only when no active 5S period exists yet.
+    const sharedScope = fiveSPeriodId ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
+    const sharedPeriodId = fiveSPeriodId || safetyPeriodId;
+    if (sharedPeriodId) {
+      const sharedAreas = getAreasForPeriod(sharedPeriodId);
+      const areaCodeById = new Map(sharedAreas.map((area) => [area.id, area.code]));
+      getPeriodCatalogManagers(sharedScope, sharedPeriodId).forEach((manager) => {
+        const assignedIds = getManagerAreaIds(manager.id, sharedPeriodId);
+        const assignedCodes = assignedIds.map((id) => areaCodeById.get(id)).filter(Boolean);
+        upsert(FIVE_S_PERIOD_TYPE, manager, ROLE_ZONE_OWNER, sharedScope === FIVE_S_PERIOD_TYPE ? assignedIds : [], assignedCodes);
+        upsert(SAFETY_PERIOD_TYPE, manager, ROLE_ZONE_OWNER, sharedScope === SAFETY_PERIOD_TYPE ? assignedIds : [], assignedCodes);
       });
-      getPeriodCatalogAssessors(type, periodId).forEach((assessor) => {
-        upsert(type, assessor, getAssessorRoleForScope(type), getAssessorAreaIds(assessor.id, type, periodId));
+      getDepartmentHeadRows(sharedPeriodId).forEach((row) => {
+        const matchedAreas = sharedAreas.filter((area) => (row.employeeCode && area.departmentHeadEmployeeCode
+          ? sameEmployeeCode(area.departmentHeadEmployeeCode, row.employeeCode)
+          : departmentHeadKey(area.departmentHead) === departmentHeadKey(row.name)));
+        const areaIds = matchedAreas.map((area) => area.id);
+        const codes = matchedAreas.map((area) => area.code).filter(Boolean);
+        upsert(FIVE_S_PERIOD_TYPE, row, ROLE_DEPARTMENT_HEAD, sharedScope === FIVE_S_PERIOD_TYPE ? areaIds : [], codes);
+        upsert(SAFETY_PERIOD_TYPE, row, ROLE_DEPARTMENT_HEAD, sharedScope === SAFETY_PERIOD_TYPE ? areaIds : [], codes);
       });
-      getDepartmentHeadRows(periodId).forEach((row) => {
-        const areaIds = getAreasForPeriod(periodId)
-          .filter((area) => row.employeeCode && area.departmentHeadEmployeeCode
-            ? sameEmployeeCode(area.departmentHeadEmployeeCode, row.employeeCode)
-            : departmentHeadKey(area.departmentHead) === departmentHeadKey(row.name))
-          .map((area) => area.id);
-        upsert(type, row, ROLE_DEPARTMENT_HEAD, areaIds);
+    }
+    if (fiveSPeriodId) {
+      const areas5S = getAreasForPeriod(fiveSPeriodId);
+      const codeById5S = new Map(areas5S.map((area) => [area.id, area.code]));
+      getPeriodCatalogAssessors(FIVE_S_PERIOD_TYPE, fiveSPeriodId).forEach((assessor) => {
+        const assignedIds = getAssessorAreaIds(assessor.id, FIVE_S_PERIOD_TYPE, fiveSPeriodId);
+        const assignedCodes = assignedIds.map((id) => codeById5S.get(id)).filter(Boolean);
+        upsert(FIVE_S_PERIOD_TYPE, assessor, ROLE_ASSESSOR_5S, assignedIds, assignedCodes);
       });
-    });
-    (state.at5sMembers || []).forEach((member) => {
+    }
+    if (safetyPeriodId) {
+      const areasSafety = getAreasForPeriod(safetyPeriodId).filter(isReportableSafetyArea);
+      const codeByIdSafety = new Map(areasSafety.map((area) => [area.id, area.code]));
+      getPeriodCatalogAssessors(SAFETY_PERIOD_TYPE, safetyPeriodId).forEach((assessor) => {
+        const assignedIds = getAssessorAreaIds(assessor.id, SAFETY_PERIOD_TYPE, safetyPeriodId)
+          .filter((id) => codeByIdSafety.has(id));
+        const assignedCodes = assignedIds.map((id) => codeByIdSafety.get(id)).filter(Boolean);
+        upsert(SAFETY_PERIOD_TYPE, assessor, ROLE_ASSESSOR_SAFETY, assignedIds, assignedCodes);
+      });
+    }
+    getAt5sMembers().forEach((member) => {
       upsert(FIVE_S_PERIOD_TYPE, member, ROLE_AT5S, []);
       upsert(SAFETY_PERIOD_TYPE, member, ROLE_AT5S, []);
     });
+    const sortZoneCodes = (set) => [...(set || [])]
+      .sort((left, right) => compareZoneCodesByOrder({ code: left }, { code: right }));
     return [...profiles.values()]
       .map((profile) => ({
         ...profile,
         rolesByType: Object.fromEntries(Object.entries(profile.rolesByType).map(([type, roles]) => [type, [...roles]])),
         areaIdsByType: Object.fromEntries(Object.entries(profile.areaIdsByType).map(([type, ids]) => [type, [...ids]])),
+        zoneCodesByRole: {
+          [ROLE_ZONE_OWNER]: sortZoneCodes(profile.zoneCodesByRole[ROLE_ZONE_OWNER]),
+          [ROLE_DEPARTMENT_HEAD]: sortZoneCodes(profile.zoneCodesByRole[ROLE_DEPARTMENT_HEAD]),
+          [ROLE_ASSESSOR_5S]: sortZoneCodes(profile.zoneCodesByRole[ROLE_ASSESSOR_5S]),
+          [ROLE_ASSESSOR_SAFETY]: sortZoneCodes(profile.zoneCodesByRole[ROLE_ASSESSOR_SAFETY]),
+        },
       }))
       .sort(compareEmployeeCodeAscending);
   }
@@ -9842,7 +10357,7 @@
   }
 
   function getCatalogEmployeeRoleRows(profile, type, role, periodId = getActivePeriodId(type)) {
-    if (role === ROLE_AT5S) return (state.at5sMembers || []).filter((person) => accountMatchesCatalogPerson(profile, person));
+    if (role === ROLE_AT5S) return getAt5sMembers().filter((person) => accountMatchesCatalogPerson(profile, person));
     if (role === ROLE_ZONE_OWNER) return getPeriodCatalogManagers(type, periodId).filter((person) => accountMatchesCatalogPerson(profile, person));
     if (role === ROLE_DEPARTMENT_HEAD) return getDepartmentHeadRows(periodId).filter((person) => accountMatchesDepartmentHeadPerson(profile, person));
     return getPeriodCatalogAssessors(type, periodId).filter((person) => accountMatchesCatalogPerson(profile, person));
@@ -9864,31 +10379,37 @@
   }
 
   function getSharedCatalogEmployeeRoleZones(profile, role) {
-    const zones = new Map();
-    [FIVE_S_PERIOD_TYPE, SAFETY_PERIOD_TYPE].forEach((type) => {
-      const periodId = getActivePeriodId(type);
-      const areas = getAreasForPeriod(periodId)
-        .filter((area) => type !== SAFETY_PERIOD_TYPE || isReportableSafetyArea(area));
-      const selectedIds = new Set(getCatalogEmployeeRoleAreaIds(profile, type, role, periodId));
-      const roleRows = getCatalogEmployeeRoleRows(profile, type, role, periodId);
-      const personIds = new Set(roleRows.map((person) => person.id).filter(Boolean));
-      areas.forEach((area) => {
-        const code = String(area.code || "").trim();
-        if (!code) return;
-        const zoneKey = code.toLocaleLowerCase("vi");
-        let zone = zones.get(zoneKey);
-        if (!zone) {
-          zone = { key: zoneKey, code, entries: [], selected: false };
-          zones.set(zoneKey, zone);
-        }
+    const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const primaryType = fiveSPeriodId ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
+    const primaryPeriodId = fiveSPeriodId || safetyPeriodId;
+    if (!primaryPeriodId) return [];
 
+    const primaryAreas = getAreasForPeriod(primaryPeriodId)
+      .filter((area) => primaryType !== SAFETY_PERIOD_TYPE || isReportableSafetyArea(area));
+    const safetyAreas = safetyPeriodId
+      ? getAreasForPeriod(safetyPeriodId).filter(isReportableSafetyArea)
+      : [];
+    const safetyAreaByCode = new Map(
+      safetyAreas.map((area) => [String(area.code || "").trim().toLocaleLowerCase("vi"), area]),
+    );
+    const selectedIds = new Set(getCatalogEmployeeRoleAreaIds(profile, primaryType, role, primaryPeriodId));
+    const roleRows = getCatalogEmployeeRoleRows(profile, primaryType, role, primaryPeriodId);
+    const personIds = new Set(roleRows.map((person) => person.id).filter(Boolean));
+
+    return primaryAreas
+      .map((area) => {
+        const code = String(area.code || "").trim();
+        if (!code) return null;
+        const zoneKey = code.toLocaleLowerCase("vi");
         let isCurrent = selectedIds.has(area.id);
         let occupied = false;
+        let ownerLabel = "";
         if (role === ROLE_ZONE_OWNER) {
-          isCurrent ||= personIds.has(area.scorerId)
-            || (!area.scorerId && sameNormalizedText(area.responsibleName || area.scorerName, profile.name)
-              && !hasAmbiguousCatalogEmployeeCode(profile.name));
-          occupied = Boolean(area.scorerId || area.responsibleName || area.scorerName);
+          isCurrent ||= Boolean(area.scorerId && personIds.has(area.scorerId));
+          const resolvedOwner = getAreaResponsibleNameForPeriod(primaryPeriodId, area);
+          occupied = Boolean(area.scorerId && resolvedOwner && resolvedOwner !== "Chưa phân quyền");
+          ownerLabel = occupied ? resolvedOwner : "chưa gán";
         } else {
           const areaCode = employeeCodeKey(area.departmentHeadEmployeeCode);
           isCurrent ||= Boolean(profile.employeeCode && areaCode
@@ -9896,36 +10417,45 @@
             : departmentHeadKey(area.departmentHead) === departmentHeadKey(profile.name)
               && !hasAmbiguousCatalogEmployeeCode(profile.name));
           occupied = Boolean(departmentHeadKey(area.departmentHead));
+          ownerLabel = area.departmentHead || "chưa gán";
         }
         const canAssign = isCurrent || !occupied;
-        const label = type === SAFETY_PERIOD_TYPE
-          ? `AT: ${getSafetyDepartmentForArea(area, periodId) || "chưa có tên"}`
-          : `5S: ${getAreaResponsibleNameForPeriod(periodId, area) || "chưa có tên"}`;
-        zone.entries.push({ type, areaId: area.id, label, canAssign, isCurrent });
-        zone.selected ||= isCurrent;
-      });
-    });
-
-    return [...zones.values()]
-      .map((zone) => ({
-        ...zone,
-        entries: zone.entries.sort((left, right) => left.type.localeCompare(right.type)),
-      }))
-      .sort((left, right) => left.code.localeCompare(right.code, "vi", { numeric: true, sensitivity: "base" }));
+        const entries = [{
+          type: primaryType,
+          areaId: area.id,
+          label: ownerLabel,
+          canAssign,
+          isCurrent,
+        }];
+        if (primaryType === FIVE_S_PERIOD_TYPE && safetyPeriodId) {
+          const matchingSafety = safetyAreaByCode.get(zoneKey);
+          if (matchingSafety) {
+            entries.push({
+              type: SAFETY_PERIOD_TYPE,
+              areaId: matchingSafety.id,
+              label: ownerLabel,
+              canAssign,
+              isCurrent,
+            });
+          }
+        }
+        return { key: zoneKey, code, entries, selected: isCurrent };
+      })
+      .filter(Boolean)
+      .sort((left, right) => compareZoneCodesByOrder({ code: left.code }, { code: right.code }));
   }
 
   function sharedCatalogEmployeeZoneListHtml(profile, role, inputName) {
     const zones = getSharedCatalogEmployeeRoleZones(profile, role);
-    if (!zones.length) return '<p class="field-hint">Chưa có zone trong các danh mục đang mở.</p>';
+    if (!zones.length) return '<p class="field-hint">Chưa có zone trong kỳ 5S đang mở.</p>';
     const selectableZones = zones.filter((zone) => zone.entries.some((entry) => entry.canAssign));
     const allChecked = selectableZones.length > 0 && selectableZones.every((zone) => zone.selected);
     const items = zones.map((zone) => {
       const disabled = !zone.entries.some((entry) => entry.canAssign) && !zone.selected;
-      const labels = [...new Set(zone.entries.map((entry) => entry.label))].join(" · ");
-      const hasOtherAssignment = zone.entries.some((entry) => !entry.canAssign);
+      const label = zone.entries[0]?.label || "chưa gán";
       return `<label class="check-line zone-check-item ${disabled ? "is-unavailable" : ""}">
         <input name="${escapeHtml(inputName)}" type="checkbox" value="${escapeHtml(zone.key)}" ${zone.selected ? "checked" : ""} ${disabled ? "disabled" : ""}>
-        <span>Zone ${escapeHtml(zone.code)} · ${escapeHtml(labels)}${hasOtherAssignment ? ' <small>(đã có người phụ trách ở một danh mục)</small>' : ""}</span>
+        <span>Zone ${escapeHtml(zone.code)} · ${escapeHtml(label)}</span>
       </label>`;
     }).join("");
     return `<div class="zone-check-list">
@@ -9937,40 +10467,132 @@
     </div>`;
   }
 
+  function catalogEmployeeMatchesRoleFilter(profile, filterKey = "all") {
+    if (!profile) return false;
+    const roles5S = profile.rolesByType?.[FIVE_S_PERIOD_TYPE] || [];
+    const rolesSafety = profile.rolesByType?.[SAFETY_PERIOD_TYPE] || [];
+    if (filterKey === "zoneOwner") return roles5S.includes(ROLE_ZONE_OWNER) || rolesSafety.includes(ROLE_ZONE_OWNER);
+    if (filterKey === "departmentHead") return roles5S.includes(ROLE_DEPARTMENT_HEAD) || rolesSafety.includes(ROLE_DEPARTMENT_HEAD);
+    if (filterKey === "assessor5s") return roles5S.includes(ROLE_ASSESSOR_5S);
+    if (filterKey === "assessorSafety") return rolesSafety.includes(ROLE_ASSESSOR_SAFETY);
+    if (filterKey === "at5s") return roles5S.includes(ROLE_AT5S) || rolesSafety.includes(ROLE_AT5S);
+    return true;
+  }
+
   function renderCatalogEmployeeList() {
     if (!elements.catalogEmployeeList) return;
-    const profiles = getCatalogPersonProfiles();
-    elements.catalogEmployeeList.innerHTML = profiles.map((profile) => {
-      const accountNames = [...new Set((state.accounts || [])
-        .filter((account) => !isAdminAccount(account) && !isViewerAccount(account) && accountMatchesCatalogPerson(account, profile))
-        .map((account) => account.username)
-        .filter(Boolean))];
-      const roles = getCatalogEmployeeRoleOptions()
-        .filter((option) => option.scopes.some((type) => (profile.rolesByType[type] || []).includes(option.role)))
-        .map((option) => option.label);
-      const zones = [FIVE_S_PERIOD_TYPE, SAFETY_PERIOD_TYPE].flatMap((type) => {
-        const periodId = getActivePeriodId(type);
-        const codes = (profile.areaIdsByType[type] || [])
-          .map((areaId) => getAreaForPeriod(periodId, areaId)?.code)
-          .filter(Boolean);
-        return codes.length ? [`${getAccountScopeLabel(type)}: ${codes.join(", ")}`] : [];
+    const allProfiles = getCatalogPersonProfiles();
+    const filterKeys = ["all", "zoneOwner", "departmentHead", "assessor5s", "assessorSafety", "at5s"];
+    if (!filterKeys.includes(catalogEmployeeRoleFilter)) {
+      catalogEmployeeRoleFilter = "all";
+    }
+    if (elements.catalogEmployeeRoleFilters) {
+      filterKeys.forEach((key) => {
+        const count = key === "all"
+          ? allProfiles.length
+          : allProfiles.filter((profile) => catalogEmployeeMatchesRoleFilter(profile, key)).length;
+        const badge = elements.catalogEmployeeRoleFilters.querySelector(`[data-filter-count="${key}"]`);
+        if (badge) badge.textContent = String(count);
+        const chip = elements.catalogEmployeeRoleFilters.querySelector(`[data-catalog-employee-filter="${key}"]`);
+        if (chip) chip.classList.toggle("is-active", catalogEmployeeRoleFilter === key);
       });
-      return `<article class="compact-item catalog-employee-item">
-        <div class="compact-main">
-          <div class="compact-title-row">
-            <strong>${escapeHtml(profile.name || "Chưa có tên")}</strong>
-            <span class="catalog-meta-pill">Mã NV: ${escapeHtml(profile.employeeCode || "chưa có")}</span>
-            ${accountNames.length ? `<span class="catalog-meta-pill pill-user">👤 ${escapeHtml(accountNames.join(", "))}</span>` : ""}
-          </div>
-          <div class="compact-meta-row"><span class="meta-label">Vai trò:</span> ${escapeHtml(roles.join(" · ") || "Chưa có quyền")}</div>
-          <div class="compact-meta-row"><span class="meta-label">Zone:</span> ${escapeHtml(zones.join(" · ") || "Chưa gán zone")}</div>
-        </div>
-        <div class="compact-actions">
-          <button class="tiny-button" type="button" data-action="edit-catalog-employee" data-id="${escapeHtml(profile.key)}">Sửa</button>
-          <button class="tiny-button danger-text-button" type="button" data-action="delete-catalog-employee" data-id="${escapeHtml(profile.key)}">Xóa</button>
-        </div>
-      </article>`;
-    }).join("") || '<article class="compact-item"><strong>Chưa có nhân viên trong danh mục.</strong><span>Thêm nhân viên ở mục “Thêm người mới”.</span></article>';
+    }
+    const query = String(catalogEmployeeSearchQuery || "").trim().toLocaleLowerCase("vi");
+    const roleOptions = getCatalogEmployeeRoleOptions();
+    const enriched = allProfiles
+      .filter((profile) => catalogEmployeeMatchesRoleFilter(profile, catalogEmployeeRoleFilter))
+      .map((profile) => {
+        const accountNames = [...new Set((state.accounts || [])
+          .filter((account) => !isAdminAccount(account) && !isViewerAccount(account) && accountMatchesCatalogPerson(account, profile))
+          .map((account) => account.username)
+          .filter(Boolean))];
+        const roleBadges = roleOptions
+          .filter((option) => option.scopes.some((type) => (profile.rolesByType[type] || []).includes(option.role)))
+          .map((option) => ({ key: option.key, label: option.label }));
+        const zoneItems = [];
+        const zOwner = profile.zoneCodesByRole?.[ROLE_ZONE_OWNER] || [];
+        const zHead = profile.zoneCodesByRole?.[ROLE_DEPARTMENT_HEAD] || [];
+        const zA5s = profile.zoneCodesByRole?.[ROLE_ASSESSOR_5S] || [];
+        const zASafety = profile.zoneCodesByRole?.[ROLE_ASSESSOR_SAFETY] || [];
+        const isAt5s = catalogEmployeeMatchesRoleFilter(profile, "at5s");
+        const formatZoneList = (codes) => codes.length > 6 ? `${codes.slice(0, 5).join(", ")} (+${codes.length - 5})` : codes.join(", ");
+        if (isAt5s) zoneItems.push({ kind: "at5s", text: "Ban AT - 5S: Tất cả zone" });
+        if (zOwner.length) zoneItems.push({ kind: "zoneOwner", text: `QL Zone: ${formatZoneList(zOwner)}` });
+        if (zHead.length) zoneItems.push({ kind: "departmentHead", text: `Trưởng phòng: ${formatZoneList(zHead)}` });
+        if (zA5s.length) zoneItems.push({ kind: "assessor5s", text: `Chấm 5S: ${formatZoneList(zA5s)}` });
+        if (zASafety.length) zoneItems.push({ kind: "assessorSafety", text: `Chấm AT: ${formatZoneList(zASafety)}` });
+        const allZoneTokens = [...zOwner, ...zHead, ...zA5s, ...zASafety].map((code) => `zone ${code} ${code}`).join(" ");
+        const searchHaystack = `${profile.employeeCode || ""} ${profile.name || ""} ${accountNames.join(" ")} ${roleBadges.map((item) => item.label).join(" ")} ${allZoneTokens}`.toLocaleLowerCase("vi");
+        return { profile, accountNames, roleBadges, zoneItems, searchHaystack };
+      })
+      .filter((item) => !query || item.searchHaystack.includes(query))
+      .sort((left, right) => {
+        const direction = catalogEmployeeCodeSortDir === "desc" ? -1 : 1;
+        const leftCode = String(left.profile?.employeeCode || "").trim();
+        const rightCode = String(right.profile?.employeeCode || "").trim();
+        if (leftCode && rightCode) {
+          const codeOrder = leftCode.localeCompare(rightCode, "vi", { numeric: true, sensitivity: "base" });
+          if (codeOrder) return codeOrder * direction;
+        } else if (leftCode || rightCode) {
+          return leftCode ? -1 : 1;
+        }
+        return String(left.profile?.name || "").localeCompare(String(right.profile?.name || ""), "vi", { numeric: true, sensitivity: "base" });
+      });
+
+    const sortIndicator = catalogEmployeeCodeSortDir === "desc" ? "↓" : "↑";
+    const sortTitle = catalogEmployeeCodeSortDir === "desc"
+      ? "Đang sắp xếp Mã NV giảm dần (nhấn để đổi tăng dần)"
+      : "Đang sắp xếp Mã NV tăng dần (nhấn để đổi giảm dần)";
+    const bodyHtml = enriched.length
+      ? enriched.map(({ profile, accountNames, roleBadges, zoneItems }) => {
+        const accountHtml = accountNames.length
+          ? accountNames.map((username) => `<span class="catalog-username-pill">${escapeHtml(username)}</span>`).join(" ")
+          : `<span class="catalog-muted-cell">Chưa có TK</span>`;
+        const rolesHtml = roleBadges.length
+          ? `<div class="catalog-role-badges">${roleBadges.map((badge) => `<span class="catalog-role-badge is-role-${escapeHtml(badge.key)}">${escapeHtml(badge.label)}</span>`).join("")}</div>`
+          : `<span class="catalog-muted-cell">Chưa có quyền</span>`;
+        const zonesHtml = zoneItems.length
+          ? `<div class="catalog-role-badges">${zoneItems.map((item) => `<span class="catalog-role-badge is-role-${escapeHtml(item.kind)}">${escapeHtml(item.text)}</span>`).join("")}</div>`
+          : `<span class="catalog-muted-cell">Chưa gán zone</span>`;
+        return `<tr class="catalog-table-row">
+          <td class="col-emp-code">${profile.employeeCode ? `<span class="catalog-emp-code-badge">${escapeHtml(profile.employeeCode)}</span>` : `<span class="catalog-muted-cell">—</span>`}</td>
+          <td class="col-emp-name"><strong>${escapeHtml(profile.name || "Chưa có tên")}</strong></td>
+          <td class="col-username">${accountHtml}</td>
+          <td class="col-roles">${rolesHtml}</td>
+          <td class="col-zones">${zonesHtml}</td>
+          <td class="col-actions">
+            <div class="catalog-table-actions">
+              <button class="tiny-button" type="button" data-action="edit-catalog-employee" data-id="${escapeHtml(profile.key)}">Sửa</button>
+              <button class="tiny-button danger-text-button" type="button" data-action="delete-catalog-employee" data-id="${escapeHtml(profile.key)}">Xóa</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join("")
+      : `<tr class="catalog-table-empty-row"><td colspan="6">${allProfiles.length ? "Không có nhân viên khớp bộ lọc. Thử đổi bộ lọc vai trò hoặc từ khóa tìm kiếm." : "Chưa có nhân viên trong danh mục. Thêm nhân viên ở mục “Thêm người mới”."}</td></tr>`;
+
+    elements.catalogEmployeeList.innerHTML = `
+      <div class="catalog-table-meta">
+        <span>Hiển thị <strong>${enriched.length}</strong> / ${allProfiles.length} nhân viên · Sắp xếp theo Mã nhân viên (${catalogEmployeeCodeSortDir === "desc" ? "giảm dần" : "tăng dần"})</span>
+      </div>
+      <div class="catalog-table-wrap catalog-employee-table-wrap" data-drag-scroll>
+        <table class="catalog-data-table catalog-employee-table" aria-label="Danh sách toàn bộ nhân viên">
+          <thead>
+            <tr>
+              <th class="col-emp-code">
+                <button type="button" class="catalog-sort-btn" data-catalog-employee-sort="employeeCode" title="${escapeHtml(sortTitle)}">
+                  Mã nhân viên <span class="sort-arrow">${sortIndicator}</span>
+                </button>
+              </th>
+              <th class="col-emp-name">Tên nhân viên</th>
+              <th class="col-username">Tài khoản</th>
+              <th class="col-roles">Vai trò</th>
+              <th class="col-zones">Zone phụ trách / chấm</th>
+              <th class="col-actions">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>${bodyHtml}</tbody>
+        </table>
+      </div>`;
   }
 
   function editCatalogEmployee(profileKey) {
@@ -10134,6 +10756,26 @@
         ? getCatalogEmployeeRoleAreaIds({ ...profile, name: nextName, employeeCode: nextEmployeeCode }, SAFETY_PERIOD_TYPE, ROLE_ASSESSOR_SAFETY)
         : [];
       account.areaIds = [...account.fiveSAreaIds];
+
+      const identityProfile = { ...profile, name: nextName, employeeCode: nextEmployeeCode };
+      const fiveSManagerRow = roleMap[FIVE_S_PERIOD_TYPE] === ROLE_ZONE_OWNER
+        ? (getCatalogEmployeeRoleRows(identityProfile, FIVE_S_PERIOD_TYPE, ROLE_ZONE_OWNER)[0] || null)
+        : null;
+      const safetyManagerRow = roleMap[SAFETY_PERIOD_TYPE] === ROLE_ZONE_OWNER
+        ? (getCatalogEmployeeRoleRows(identityProfile, SAFETY_PERIOD_TYPE, ROLE_ZONE_OWNER)[0] || null)
+        : null;
+      if (fiveSManagerRow?.id) {
+        account.fiveSScorerId = fiveSManagerRow.id;
+        account.scorerId = fiveSManagerRow.id;
+      } else {
+        delete account.fiveSScorerId;
+        delete account.scorerId;
+      }
+      if (safetyManagerRow?.id) {
+        account.safetyScorerId = safetyManagerRow.id;
+      } else {
+        delete account.safetyScorerId;
+      }
     });
   }
 
@@ -10141,13 +10783,19 @@
     const options = getCatalogEmployeeRoleOptions();
     const scopesByRole = {};
     const selectedRolesByType = { [FIVE_S_PERIOD_TYPE]: [], [SAFETY_PERIOD_TYPE]: [] };
+    const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const canonicalSharedScope = fiveSPeriodId ? FIVE_S_PERIOD_TYPE : SAFETY_PERIOD_TYPE;
 
     for (const option of options) {
       if (!selectedRoles.has(option.key)) continue;
-      const targetScopes = option.scopes.filter((type) =>
-        [ROLE_ASSESSOR_5S, ROLE_ASSESSOR_SAFETY].includes(option.role)
-          || (profile.rolesByType[type] || []).includes(option.role)
-          || (selectedAreaIdsByRole[option.key]?.[type] || []).length > 0);
+      const isSharedManagedRole = [ROLE_ZONE_OWNER, ROLE_DEPARTMENT_HEAD].includes(option.role);
+      const targetScopes = isSharedManagedRole
+        ? (getActivePeriodId(canonicalSharedScope) ? [canonicalSharedScope] : [])
+        : option.scopes.filter((type) =>
+          [ROLE_ASSESSOR_5S, ROLE_ASSESSOR_SAFETY, ROLE_AT5S].includes(option.role)
+            || (profile.rolesByType[type] || []).includes(option.role)
+            || (selectedAreaIdsByRole[option.key]?.[type] || []).length > 0);
       if (!targetScopes.length) {
         showToast("Chọn ít nhất một zone trong 5S hoặc An toàn cho vai trò này.", true);
         return false;
@@ -10170,14 +10818,23 @@
           return false;
         }
         selectedRolesByType[type].push(option.role);
+        if (isSharedManagedRole) {
+          const mirrorType = type === FIVE_S_PERIOD_TYPE ? SAFETY_PERIOD_TYPE : FIVE_S_PERIOD_TYPE;
+          if (getActivePeriodId(mirrorType) && !selectedRolesByType[mirrorType].includes(option.role)) {
+            selectedRolesByType[mirrorType].push(option.role);
+          }
+        }
       }
     }
 
     for (const option of options) {
       if (selectedRoles.has(option.key)) continue;
       for (const type of option.scopes) {
-        if ((profile.rolesByType[type] || []).includes(option.role)) {
-          await removeCatalogEmployeeRole(profile, type, option.role);
+        if ((profile.rolesByType[type] || []).includes(option.role) || [ROLE_ZONE_OWNER, ROLE_DEPARTMENT_HEAD].includes(option.role)) {
+          const existingRows = getCatalogEmployeeRoleRows(profile, type, option.role);
+          if (existingRows.length || (profile.rolesByType[type] || []).includes(option.role)) {
+            await removeCatalogEmployeeRole(profile, type, option.role);
+          }
         }
       }
     }
@@ -10223,9 +10880,24 @@
             };
             getMutableManagers(type).push(manager);
           }
+          // Deduplicate any legacy duplicate manager entries for the same person before saving
+          const duplicateIds = new Set(currentRoleRows.slice(1).map((item) => item.id).filter(Boolean));
+          if (duplicateIds.size) {
+            const periodAreasMut = getMutablePeriodAreas(type, periodId);
+            const rootAreasMut = getMutableAreas(type);
+            [periodAreasMut, rootAreasMut].forEach((list) => list.forEach((area) => {
+              if (duplicateIds.has(area.scorerId)) {
+                area.scorerId = selected.has(area.id) ? manager.id : "";
+                area.scorerName = selected.has(area.id) ? manager.name : "";
+                area.responsibleName = selected.has(area.id) ? manager.name : "";
+              }
+            }));
+            const periodMgrsMut = getMutablePeriodManagers(type, periodId);
+            periodMgrsMut.splice(0, periodMgrsMut.length, ...periodMgrsMut.filter((item) => !duplicateIds.has(item.id)));
+            const rootMgrsMut = getMutableManagers(type);
+            rootMgrsMut.splice(0, rootMgrsMut.length, ...rootMgrsMut.filter((item) => !duplicateIds.has(item.id)));
+          }
           try {
-            // The account editor has already checked zone availability. Save the
-            // manager and the exact selected zones in one write for this scope.
             await saveManagerWithAreas(manager, areaIds, type, periodId);
           } catch (error) {
             if (isNewManager) {
@@ -10268,6 +10940,10 @@
           if (!saved) return false;
         }
       }
+    }
+
+    if (fiveSPeriodId && safetyPeriodId) {
+      await syncFiveSAssignmentsToSafety();
     }
 
     syncCatalogEmployeeAccount(profile, nextName, nextEmployeeCode, selectedRolesByType);
@@ -10504,8 +11180,8 @@
       }).join("");
     }
     const placeholder = profiles.length
-      ? "Chọn nhân viên trong danh mục"
-      : "Tất cả nhân viên trong danh mục đã có tài khoản";
+      ? "Chọn nhân viên (để trống = Tài khoản Người xem)"
+      : "Tất cả nhân viên đã có TK (để trống = Người xem)";
     select.innerHTML = `<option value="">${placeholder}</option>` + profiles
       .map((profile) => {
         const roleNames = getCatalogProfileUnifiedRoleNames(profile).join(" + ");
@@ -10809,103 +11485,286 @@
     </article>`;
   }
 
-  function describeUnifiedAccountRolesAndZones(account) {
+  function normalizeAccountAreaCodeKey(code) {
+    return String(code || "").trim().toLocaleLowerCase("vi");
+  }
+
+  function getUnifiedAccountPermissionMeta(account, context) {
+    const ctx = context || {};
+    const flags = {
+      admin: false,
+      viewer: false,
+      at5s: false,
+      zoneOwner: false,
+      departmentHead: false,
+      assessor5s: false,
+      assessorSafety: false,
+    };
+    const items = [];
+    if (!account) {
+      return { flags, items, summary: "Chưa phân quyền", zoneCodes: [] };
+    }
     if (isAdminAccount(account)) {
-      return "Admin hệ thống · Toàn quyền tất cả Zone (5S & An toàn)";
+      flags.admin = true;
+      items.push({ kind: "admin", text: "Admin hệ thống · Toàn quyền tất cả Zone (5S & An toàn)" });
+      return { flags, items, summary: items[0].text, zoneCodes: [] };
     }
     if (isViewerAccount(account)) {
-      return "Người xem · Xem toàn bộ bảng biểu";
+      flags.viewer = true;
+      const text = account.position
+        ? `Người xem · ${account.position}`
+        : "Người xem · Xem toàn bộ bảng biểu";
+      items.push({ kind: "viewer", text });
+      return { flags, items, summary: text, zoneCodes: [] };
     }
-    const roleParts = [];
+
+    const fiveSPeriodId = ctx.fiveSPeriodId !== undefined ? ctx.fiveSPeriodId : getActivePeriodId(FIVE_S_PERIOD_TYPE);
+    const safetyPeriodId = ctx.safetyPeriodId !== undefined ? ctx.safetyPeriodId : getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const fiveSAreas = ctx.fiveSAreas || getAreasForPeriod(fiveSPeriodId);
+    const safetyAreas = ctx.safetyAreas || getAreasForPeriod(safetyPeriodId).filter(isReportableSafetyArea);
+    const fiveSCodeSet = ctx.fiveSCodeSet || new Set(fiveSAreas.map((a) => normalizeAccountAreaCodeKey(a.code)).filter(Boolean));
+    const roles5S = getAccountRolesForType(account, FIVE_S_PERIOD_TYPE, fiveSPeriodId);
+    const rolesSafety = getAccountRolesForType(account, SAFETY_PERIOD_TYPE, safetyPeriodId);
+    const allZoneCodes = new Set();
+    const sortUniqueCodes = (codes) => [...new Set(codes.filter(Boolean))].sort(compareZoneCodesByOrder);
+
+    if (hasAt5sRole(account)) {
+      flags.at5s = true;
+      items.push({ kind: "at5s", text: "Ban AT - 5S (Toàn bộ Zone)" });
+    }
+    if (roles5S.includes(ROLE_ZONE_OWNER) || rolesSafety.includes(ROLE_ZONE_OWNER)) {
+      flags.zoneOwner = true;
+      const manager5SIds = new Set(getAccountPersonIdsForRole(account, FIVE_S_PERIOD_TYPE, ROLE_ZONE_OWNER, fiveSPeriodId));
+      const managerSafetyIds = new Set(getAccountPersonIdsForRole(account, SAFETY_PERIOD_TYPE, ROLE_ZONE_OWNER, safetyPeriodId));
+      const zoneCodes = sortUniqueCodes([
+        ...fiveSAreas.filter((a) => manager5SIds.has(a.scorerId)).map((a) => a.code),
+        ...safetyAreas
+          .filter((a) => !fiveSCodeSet.has(normalizeAccountAreaCodeKey(a.code)) && managerSafetyIds.has(a.scorerId))
+          .map((a) => a.code),
+      ]);
+      zoneCodes.forEach((code) => allZoneCodes.add(code));
+      items.push({ kind: "zoneOwner", text: `Quản lý zone${zoneCodes.length ? ` (Zone ${zoneCodes.join(", ")})` : ""}` });
+    }
+    if (hasDepartmentHeadRole(account) || roles5S.includes(ROLE_DEPARTMENT_HEAD) || rolesSafety.includes(ROLE_DEPARTMENT_HEAD)) {
+      flags.departmentHead = true;
+      const headZones = sortUniqueCodes([
+        ...fiveSAreas.filter((a) => isAreaManagedByDepartmentHead(a, account)).map((a) => a.code),
+        ...safetyAreas
+          .filter((a) => !fiveSCodeSet.has(normalizeAccountAreaCodeKey(a.code)) && isAreaManagedByDepartmentHead(a, account))
+          .map((a) => a.code),
+      ]);
+      headZones.forEach((code) => allZoneCodes.add(code));
+      items.push({ kind: "departmentHead", text: `Trưởng phòng${headZones.length ? ` (Zone ${headZones.join(", ")})` : ""}` });
+    }
+    if (roles5S.includes(ROLE_ASSESSOR_5S)) {
+      flags.assessor5s = true;
+      const assessor5SIds = new Set(getAccountPersonIdsForRole(account, FIVE_S_PERIOD_TYPE, ROLE_ASSESSOR_5S, fiveSPeriodId));
+      const zoneCodes = sortUniqueCodes(
+        fiveSAreas
+          .filter((a) => assessor5SIds.has(a.assessorId) || (Array.isArray(a.assessorIds) && a.assessorIds.some((id) => assessor5SIds.has(id))))
+          .map((a) => a.code),
+      );
+      zoneCodes.forEach((code) => allZoneCodes.add(code));
+      items.push({ kind: "assessor5s", text: `Assessor 5S${zoneCodes.length ? ` (Zone ${zoneCodes.join(", ")})` : ""}` });
+    }
+    if (rolesSafety.includes(ROLE_ASSESSOR_SAFETY)) {
+      flags.assessorSafety = true;
+      const assessorSafetyIds = new Set(getAccountPersonIdsForRole(account, SAFETY_PERIOD_TYPE, ROLE_ASSESSOR_SAFETY, safetyPeriodId));
+      const zoneCodes = sortUniqueCodes(
+        safetyAreas
+          .filter((a) => assessorSafetyIds.has(a.assessorId) || (Array.isArray(a.assessorIds) && a.assessorIds.some((id) => assessorSafetyIds.has(id))))
+          .map((a) => a.code),
+      );
+      zoneCodes.forEach((code) => allZoneCodes.add(code));
+      items.push({ kind: "assessorSafety", text: `Assessor AT${zoneCodes.length ? ` (Zone ${zoneCodes.join(", ")})` : ""}` });
+    }
+    if (!items.length) {
+      const fallbackRole = getAccountAccessLabel(account);
+      const fallbackZones = sortUniqueCodes([
+        ...accountZoneCodesForScope(account, FIVE_S_PERIOD_TYPE),
+        ...accountZoneCodesForScope(account, SAFETY_PERIOD_TYPE),
+      ]);
+      fallbackZones.forEach((code) => allZoneCodes.add(code));
+      const fallbackText = `${fallbackRole}${fallbackZones.length ? ` · Zone ${fallbackZones.join(", ")}` : ""}`;
+      items.push({ kind: "other", text: fallbackText });
+    }
+    return {
+      flags,
+      items,
+      summary: items.map((item) => item.text).join(" + "),
+      zoneCodes: [...allZoneCodes],
+    };
+  }
+
+  function describeUnifiedAccountRolesAndZones(account) {
+    return getUnifiedAccountPermissionMeta(account).summary;
+  }
+
+  function buildAccountTableRowData(account, context) {
+    const ctx = context || {};
+    const isAdmin = isAdminAccount(account);
+    const isViewer = isViewerAccount(account);
+    const allProfiles = ctx.allProfiles || [];
+    const matchedProfile = (!isAdmin && !isViewer)
+      ? (allProfiles.find((profile) => profile.employeeCode && account.employeeCode && sameEmployeeCode(profile.employeeCode, account.employeeCode))
+        || allProfiles.find((profile) => accountMatchesCatalogPerson(account, profile))
+        || null)
+      : null;
+    const employeeCode = String(account?.employeeCode || matchedProfile?.employeeCode || "").trim();
+    const employeeName = isAdmin
+      ? String(matchedProfile?.name || account?.name || "").trim()
+      : isViewer
+        ? String(account?.name || "").trim()
+        : String(matchedProfile?.name || account?.name || getDepartmentHeadAccountName(account) || account?.displayName || "").trim();
+    const displayName = String(
+      account?.displayName || account?.name || matchedProfile?.name || getDepartmentHeadAccountName(account) || account?.username || "",
+    ).trim();
+    const username = String(account?.username || "").trim();
+    let permMeta;
+    try {
+      permMeta = getUnifiedAccountPermissionMeta(account, ctx);
+    } catch {
+      const fallbackText = String(account?.role || "Chưa xác định");
+      permMeta = {
+        flags: { admin: isAdmin, viewer: isViewer, at5s: false, zoneOwner: false, departmentHead: false, assessor5s: false, assessorSafety: false },
+        items: [{ kind: isAdmin ? "admin" : isViewer ? "viewer" : "other", text: fallbackText }],
+        summary: fallbackText,
+        zoneCodes: [],
+      };
+    }
+    const zoneTokens = permMeta.zoneCodes.map((code) => `zone ${code} ${code}`).join(" ");
+    const searchHaystack = `${employeeCode} ${employeeName} ${displayName} ${username} ${permMeta.summary} ${zoneTokens}`.toLocaleLowerCase("vi");
+    return {
+      account,
+      isAdmin,
+      isViewer,
+      employeeCode,
+      employeeName,
+      displayName,
+      username,
+      permMeta,
+      searchHaystack,
+    };
+  }
+
+  function accountRowMatchesRoleFilter(row, filterKey) {
+    if (!filterKey || filterKey === "all") return true;
+    return Boolean(row?.permMeta?.flags?.[filterKey]);
+  }
+
+  function compareAccountRowsByEmployeeCode(left, right, dir) {
+    const direction = dir === "desc" ? -1 : 1;
+    const leftCode = String(left?.employeeCode || "").trim();
+    const rightCode = String(right?.employeeCode || "").trim();
+    if (leftCode && rightCode) {
+      const codeOrder = leftCode.localeCompare(rightCode, "vi", { numeric: true, sensitivity: "base" });
+      if (codeOrder) return codeOrder * direction;
+    } else if (leftCode || rightCode) {
+      return leftCode ? -1 : 1;
+    }
+    if (left.isAdmin !== right.isAdmin) {
+      return left.isAdmin ? -1 : 1;
+    }
+    const nameOrder = String(left?.employeeName || left?.displayName || "").localeCompare(
+      String(right?.employeeName || right?.displayName || ""),
+      "vi",
+      { numeric: true, sensitivity: "base" },
+    );
+    if (nameOrder) return nameOrder;
+    return String(left?.username || "").localeCompare(String(right?.username || ""), "vi", { numeric: true, sensitivity: "base" });
+  }
+
+  function renderAccountListTable() {
+    if (!elements.accountList) return;
     const fiveSPeriodId = getActivePeriodId(FIVE_S_PERIOD_TYPE);
     const safetyPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
     const fiveSAreas = getAreasForPeriod(fiveSPeriodId);
     const safetyAreas = getAreasForPeriod(safetyPeriodId).filter(isReportableSafetyArea);
-    const roles5S = getAccountRolesForType(account, FIVE_S_PERIOD_TYPE, fiveSPeriodId);
-    const rolesSafety = getAccountRolesForType(account, SAFETY_PERIOD_TYPE, safetyPeriodId);
+    const fiveSCodeSet = new Set(fiveSAreas.map((a) => normalizeAccountAreaCodeKey(a.code)).filter(Boolean));
+    const allProfiles = getCatalogPersonProfiles();
+    const rowContext = { fiveSPeriodId, safetyPeriodId, fiveSAreas, safetyAreas, fiveSCodeSet, allProfiles };
 
-    if (hasAt5sRole(account)) {
-      roleParts.push("Ban AT - 5S (Toàn bộ Zone)");
-    }
-    if (roles5S.includes(ROLE_ZONE_OWNER) || rolesSafety.includes(ROLE_ZONE_OWNER)) {
-      const manager5SIds = new Set(getAccountPersonIdsForRole(account, FIVE_S_PERIOD_TYPE, ROLE_ZONE_OWNER, fiveSPeriodId));
-      const managerSafetyIds = new Set(getAccountPersonIdsForRole(account, SAFETY_PERIOD_TYPE, ROLE_ZONE_OWNER, safetyPeriodId));
-      const zoneCodes = [...new Set([
-        ...fiveSAreas.filter((a) => manager5SIds.has(a.scorerId)).map((a) => a.code),
-        ...safetyAreas.filter((a) => managerSafetyIds.has(a.scorerId)).map((a) => a.code),
-      ].filter(Boolean))];
-      roleParts.push(`Người phụ trách zone${zoneCodes.length ? ` (Zone ${zoneCodes.join(", ")})` : ""}`);
-    }
-    if (roles5S.includes(ROLE_ASSESSOR_5S)) {
-      const assessor5SIds = new Set(getAccountPersonIdsForRole(account, FIVE_S_PERIOD_TYPE, ROLE_ASSESSOR_5S, fiveSPeriodId));
-      const zoneCodes = fiveSAreas
-        .filter((a) => assessor5SIds.has(a.assessorId) || (Array.isArray(a.assessorIds) && a.assessorIds.some((id) => assessor5SIds.has(id))))
-        .map((a) => a.code)
-        .filter(Boolean);
-      roleParts.push(`Assessor 5S${zoneCodes.length ? ` (Zone ${zoneCodes.join(", ")})` : ""}`);
-    }
-    if (rolesSafety.includes(ROLE_ASSESSOR_SAFETY)) {
-      const assessorSafetyIds = new Set(getAccountPersonIdsForRole(account, SAFETY_PERIOD_TYPE, ROLE_ASSESSOR_SAFETY, safetyPeriodId));
-      const zoneCodes = safetyAreas
-        .filter((a) => assessorSafetyIds.has(a.assessorId) || (Array.isArray(a.assessorIds) && a.assessorIds.some((id) => assessorSafetyIds.has(id))))
-        .map((a) => a.code)
-        .filter(Boolean);
-      roleParts.push(`Assessor AT${zoneCodes.length ? ` (Zone ${zoneCodes.join(", ")})` : ""}`);
-    }
-    if (hasDepartmentHeadRole(account) || roles5S.includes(ROLE_DEPARTMENT_HEAD) || rolesSafety.includes(ROLE_DEPARTMENT_HEAD)) {
-      const headZones = [...new Set([
-        ...fiveSAreas.filter((a) => isAreaManagedByDepartmentHead(a, account)).map((a) => a.code),
-        ...safetyAreas.filter((a) => isAreaManagedByDepartmentHead(a, account)).map((a) => a.code),
-      ].filter(Boolean))];
-      roleParts.push(`Trưởng phòng${headZones.length ? ` (Zone ${headZones.join(", ")})` : ""}`);
-    }
-    if (!roleParts.length) {
-      const fallbackRole = getAccountAccessLabel(account);
-      const fallbackZones = [...new Set([
-        ...accountZoneCodesForScope(account, FIVE_S_PERIOD_TYPE),
-        ...accountZoneCodesForScope(account, SAFETY_PERIOD_TYPE),
-      ].filter(Boolean))];
-      return `${fallbackRole}${fallbackZones.length ? ` · Zone ${fallbackZones.join(", ")}` : ""}`;
-    }
-    return roleParts.join(" + ");
-  }
+    const uniqueAccountsById = new Map();
+    (Array.isArray(state?.accounts) ? state.accounts : []).filter(Boolean).forEach((account, idx) => {
+      const key = account.id ? `id:${account.id}` : `idx:${idx}:${account.username || ""}`;
+      if (!uniqueAccountsById.has(key)) {
+        uniqueAccountsById.set(key, account);
+      }
+    });
+    const allRows = [...uniqueAccountsById.values()]
+      .map((account) => buildAccountTableRowData(account, rowContext))
+      .sort((left, right) => compareAccountRowsByEmployeeCode(left, right, accountCodeSortDir));
 
-  function accountCardForScope(account) {
-    const isAdmin = isAdminAccount(account);
-    const isViewer = isViewerAccount(account);
-    const permissionSummary = describeUnifiedAccountRolesAndZones(account);
-    const displayName = account.displayName || account.name || getDepartmentHeadAccountName(account) || account.username || "";
-    const actions = `<button class="tiny-button" type="button" data-action="edit-account" data-id="${escapeHtml(account.id)}">Sửa</button>${isAdmin ? "" : `<button class="tiny-button danger-text-button" type="button" data-action="delete-account" data-id="${escapeHtml(account.id)}">Xóa tài khoản</button>`}`;
+    const filterKeys = ["all", "admin", "zoneOwner", "departmentHead", "assessor5s", "assessorSafety", "at5s", "viewer"];
+    if (!filterKeys.includes(accountRoleFilter)) {
+      accountRoleFilter = "all";
+    }
+    if (elements.accountRoleFilters) {
+      filterKeys.forEach((key) => {
+        const count = key === "all"
+          ? allRows.length
+          : allRows.filter((row) => accountRowMatchesRoleFilter(row, key)).length;
+        const badge = elements.accountRoleFilters.querySelector(`[data-account-filter-count="${key}"]`);
+        if (badge) badge.textContent = String(count);
+        const chip = elements.accountRoleFilters.querySelector(`[data-account-role-filter="${key}"]`);
+        if (chip) chip.classList.toggle("is-active", accountRoleFilter === key);
+      });
+    }
 
-    return `<article class="account-card">
-      <div>
-        <strong>${escapeHtml(account.username || "Tài khoản chưa có tên")}</strong>
-        ${isAdmin ? `<span>Tên hiển thị: ${escapeHtml(displayName)}</span>` : isViewer ? `<span>Người xem: ${escapeHtml(displayName)}${account.position ? ` · Chức vụ: ${escapeHtml(account.position)}` : ""}</span>` : `<span>Mã NV: ${escapeHtml(account.employeeCode || "chưa có")} · Nhân viên: ${escapeHtml(displayName)}</span>`}
-        <span>Quyền: ${escapeHtml(permissionSummary)}</span>
+    const query = String(accountSearchQuery || "").trim().toLocaleLowerCase("vi");
+    const filteredRows = allRows.filter(
+      (row) => accountRowMatchesRoleFilter(row, accountRoleFilter) && (!query || row.searchHaystack.includes(query)),
+    );
+
+    const sortIndicator = accountCodeSortDir === "desc" ? "↓" : "↑";
+    const sortTitle = accountCodeSortDir === "desc" ? "Đang sắp xếp Mã NV giảm dần (nhấn để đổi tăng dần)" : "Đang sắp xếp Mã NV tăng dần (nhấn để đổi giảm dần)";
+    const bodyHtml = filteredRows.length
+      ? filteredRows.map((row) => {
+        const roleBadgesHtml = row.permMeta.items.map((item) => (
+          `<span class="account-role-badge is-role-${escapeHtml(item.kind || "other")}">${escapeHtml(item.text)}</span>`
+        )).join("");
+        const actionsHtml = `<div class="account-table-actions">
+          <button class="tiny-button" type="button" data-action="edit-account" data-id="${escapeHtml(row.account.id || "")}">Sửa</button>
+          ${row.isAdmin ? "" : `<button class="tiny-button danger-text-button" type="button" data-action="delete-account" data-id="${escapeHtml(row.account.id || "")}">Xóa tài khoản</button>`}
+        </div>`;
+        return `<tr class="account-table-row${row.isAdmin ? " is-admin-row" : ""}">
+          <td class="col-emp-code">${row.employeeCode ? `<span class="account-emp-code-badge">${escapeHtml(row.employeeCode)}</span>` : `<span class="account-muted-cell">—</span>`}</td>
+          <td class="col-emp-name">${row.employeeName ? `<strong>${escapeHtml(row.employeeName)}</strong>` : `<span class="account-muted-cell">—</span>`}</td>
+          <td class="col-display-name">${escapeHtml(row.displayName || "—")}</td>
+          <td class="col-username"><span class="account-username-pill">${escapeHtml(row.username || "—")}</span></td>
+          <td class="col-permissions"><div class="account-role-badges">${roleBadgesHtml}</div></td>
+          <td class="col-actions">${actionsHtml}</td>
+        </tr>`;
+      }).join("")
+      : `<tr class="account-table-empty-row"><td colspan="6">${allRows.length ? "Không có tài khoản nào khớp bộ lọc. Thử đổi quyền lọc hoặc từ khóa tìm kiếm." : "Chưa có tài khoản nào. Chọn nhân viên trong danh mục ở khung phía trên để cấp tài khoản đăng nhập."}</td></tr>`;
+
+    elements.accountList.innerHTML = `
+      <div class="account-table-meta">
+        <span>Hiển thị <strong>${filteredRows.length}</strong> / ${allRows.length} tài khoản · Sắp xếp theo Mã nhân viên (${accountCodeSortDir === "desc" ? "giảm dần" : "tăng dần"})</span>
       </div>
-      <div class="account-actions">${actions}</div>
-    </article>`;
+      <div class="account-table-wrap" data-drag-scroll>
+        <table class="account-permissions-table" aria-label="Danh sách tài khoản và phân quyền">
+          <thead>
+            <tr>
+              <th class="col-emp-code">
+                <button type="button" class="account-sort-btn" data-account-sort="employeeCode" title="${escapeHtml(sortTitle)}">
+                  Mã nhân viên <span class="sort-arrow">${sortIndicator}</span>
+                </button>
+              </th>
+              <th class="col-emp-name">Tên nhân viên</th>
+              <th class="col-display-name">Tên hiển thị</th>
+              <th class="col-username">Tên tài khoản</th>
+              <th class="col-permissions">Quyền</th>
+              <th class="col-actions">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>${bodyHtml}</tbody>
+        </table>
+      </div>`;
   }
 
   function renderAccountsTab() {
-    const accounts = (Array.isArray(state?.accounts) ? state.accounts : [])
-      .filter(Boolean)
-      .slice()
-      .sort((left, right) => {
-        if (isAdminAccount(left) !== isAdminAccount(right)) {
-          return isAdminAccount(left) ? -1 : 1;
-        }
-        return compareEmployeeCodeAscending(left, right);
-      });
-    if (elements.accountList) {
-      elements.accountList.innerHTML = accounts.map((account) => {
-        try {
-          return accountCardForScope(account);
-        } catch {
-          return `<article class="account-card"><div><strong>${escapeHtml(account?.username || "Tài khoản")}</strong><span>Mã NV: ${escapeHtml(account?.employeeCode || "chưa có")}</span><span>Hiển thị: ${escapeHtml(account?.displayName || account?.name || account?.username || "")}</span><span>Quyền: ${escapeHtml(account?.role || "chưa xác định")}</span></div><div class="account-actions"><button class="tiny-button" type="button" data-action="edit-account" data-id="${escapeHtml(account?.id || "")}">Sửa</button>${isAdminAccount(account) ? "" : `<button class="tiny-button danger-text-button" type="button" data-action="delete-account" data-id="${escapeHtml(account?.id || "")}">Xóa tài khoản</button>`}</div></article>`;
-        }
-      }).join("") || `<article class="account-card account-empty-card"><div><strong>Chưa có tài khoản nào</strong><span>Chọn nhân viên trong danh mục ở khung phía trên để cấp tài khoản đăng nhập.</span></div></article>`;
-    }
+    renderAccountListTable();
 
     if (elements.accountScopeSwitch) {
       elements.accountScopeSwitch.hidden = true;
@@ -13420,25 +14279,33 @@
       return;
     }
 
+    let shouldSyncSharedToSafety = false;
     for (const role of roles) {
-      const roleScope = getCatalogPersonRoleScope(role, activeCatalogScope);
+      const roleScope = getCatalogPersonRoleScope(role, getActivePeriodId(FIVE_S_PERIOD_TYPE) ? FIVE_S_PERIOD_TYPE : activeCatalogScope);
       const input = { employeeCode, name, areaIds: getCheckedAreaIds(elements.catalogPersonForm, `areaIds-${role}`) };
       let saved = false;
       if (role === ROLE_ZONE_OWNER) {
         saved = await handleScorerSubmit(event, input, roleScope);
+        if (saved) shouldSyncSharedToSafety = true;
       } else if ([ROLE_ASSESSOR_5S, ROLE_ASSESSOR_SAFETY].includes(role)) {
         saved = await handleAssessorSubmit(event, input, roleScope);
       } else if (role === ROLE_DEPARTMENT_HEAD) {
         saved = await handleDepartmentHeadSubmit(event, input, roleScope);
+        if (saved) shouldSyncSharedToSafety = true;
       } else if (role === ROLE_AT5S) {
         saved = await handleAt5sMemberSubmit(event, input);
       }
       if (!saved) return;
     }
 
+    if (shouldSyncSharedToSafety) {
+      await syncFiveSAssignmentsToSafety();
+    }
+
     elements.catalogPersonForm.reset();
     renderCatalogPersonZoneList();
     catalogPersonSelectedAreaIdsByRole = {};
+    renderAll();
   }
 
   function getAt5sMembers() {
@@ -14106,10 +14973,6 @@
       return;
     }
 
-    if (activeCatalogScope !== SAFETY_PERIOD_TYPE) {
-      return;
-    }
-
     const formData = new FormData(event.currentTarget);
     const conflicts = findSafetyDepartmentGroupConflicts(formData);
     if (conflicts.length) {
@@ -14265,7 +15128,7 @@
       return;
     }
 
-    const catalogType = activeCatalogScope;
+    const catalogType = getActivePeriodId(FIVE_S_PERIOD_TYPE) ? FIVE_S_PERIOD_TYPE : activeCatalogScope;
     const isSafety = normalizeCatalogType(catalogType) === SAFETY_PERIOD_TYPE;
     const periodId = getActivePeriodId(catalogType);
     const areas = getMutablePeriodAreas(catalogType, periodId);
@@ -14276,12 +15139,11 @@
     const departmentHead = normalizeDepartmentHeadName(departmentHeadRow?.name || departmentHeadSelection);
     const scorerId = elements.areaScorer.value;
     const assessorId = isSafety ? "" : elements.areaAssessor.value;
-    const checkedAssessorIds = isSafety ? getCheckedAssessorIds(elements.areaForm) : (assessorId ? [assessorId] : []);
+    const checkedSafetyAssessorIds = getCheckedAssessorIds(elements.areaForm);
+    const checkedAssessorIds = isSafety ? checkedSafetyAssessorIds : (assessorId ? [assessorId] : []);
 
-    if (!code || !departmentHead || !scorerId || (!isSafety && !assessorId)) {
-      showToast(isSafety
-        ? "Vui lòng chọn trưởng phòng và nhập đủ mã zone, người phụ trách zone."
-        : "Vui lòng chọn trưởng phòng và nhập đủ mã zone, người phụ trách zone, assessor.", true);
+    if (!code || !departmentHead || !scorerId) {
+      showToast("Vui lòng chọn trưởng phòng và nhập đủ mã zone, người phụ trách zone.", true);
       return;
     }
 
@@ -14356,6 +15218,13 @@
         periodId,
       }),
     ]);
+
+    if (!isSafety) {
+      await syncFiveSAssignmentsToSafety({
+        createMissingCode: code,
+        safetyAssessorIdsByCode: new Map([[code.toLocaleLowerCase("vi"), checkedSafetyAssessorIds]]),
+      });
+    }
 
     const afterSnapshot = capturePeriodSnapshot(periodId);
     const afterCatalog = captureCatalogState(catalogType);
@@ -14506,17 +15375,74 @@
 
     const scope = activeAccountScope;
     const username = elements.accountUsername.value.trim();
+    const personSearchValue = String(elements.accountPersonSearch?.value || "").trim();
     const profileKey = elements.accountDisplayName?.value || "";
-    const profile = getCatalogPersonProfiles().find((person) => person.key === profileKey) || null;
+    const profile = profileKey
+      ? (getCatalogPersonProfiles().find((person) => person.key === profileKey) || null)
+      : null;
     const password = elements.accountPassword.value;
-    if (!username || !profile || !password) {
-      showToast("Vui lòng nhập đủ thông tin tài khoản.", true);
+    if (!username || !password) {
+      showToast("Vui lòng nhập tài khoản và mật khẩu.", true);
       return;
     }
     if (password.length < 4) {
       showToast("Mật khẩu phải có ít nhất 4 ký tự.", true);
       return;
     }
+    if (!profile && (profileKey || personSearchValue)) {
+      showToast("Không tìm thấy nhân viên khớp thông tin đã nhập. Hãy chọn nhân viên trong danh sách hoặc xóa trống để tạo tài khoản Người xem.", true);
+      return;
+    }
+    const duplicateUsername = state.accounts.find((account) => String(account.username || "").toLocaleLowerCase("vi") === username.toLocaleLowerCase("vi"));
+    if (duplicateUsername) {
+      showToast("Tên tài khoản đã tồn tại. Hãy sửa tài khoản trong danh sách thay vì cấp thêm.", true);
+      return;
+    }
+
+    if (!profile) {
+      const viewerAccount = {
+        id: makeId("account"),
+        role: ROLE_VIEWER,
+        accessTypes: [FIVE_S_PERIOD_TYPE, SAFETY_PERIOD_TYPE],
+        rolesByType: { [FIVE_S_PERIOD_TYPE]: ROLE_VIEWER, [SAFETY_PERIOD_TYPE]: ROLE_VIEWER },
+        name: "",
+        position: "",
+        displayName: username,
+        employeeCode: "",
+        username,
+        password,
+        areaIds: [],
+        fiveSAreaIds: [],
+        safetyAreaIds: [],
+        createdAt: new Date().toISOString(),
+      };
+      try {
+        await dbRef(`accounts/${viewerAccount.id}`).set(viewerAccount);
+      } catch (error) {
+        showToast(error?.message || "Không lưu được tài khoản người xem. Vui lòng thử lại.", true);
+        return;
+      }
+      if (!state.accounts.some((item) => item && item.id === viewerAccount.id)) {
+        state.accounts.push(viewerAccount);
+      }
+      elements.accountForm.reset();
+      populateAccountRoleOptions();
+      syncAccountRoleFields();
+      renderAll();
+      try {
+        await logAdminChange({
+          subjectLabel: "Tài khoản người xem",
+          afterLabel: describeAccountForScope(viewerAccount, scope),
+          changeLabel: `Thêm tài khoản người xem ${username}`,
+          scope: "",
+        });
+        showToast("Đã cấp tài khoản người xem.");
+      } catch {
+        showToast("Tài khoản người xem đã lưu và hiển thị, nhưng không ghi được nhật ký thay đổi.", true);
+      }
+      return;
+    }
+
     if (!getCatalogProfileUnifiedRoleNames(profile).length) {
       showToast("Người này chưa được cấp vai trò trong danh mục.", true);
       return;
@@ -14525,11 +15451,6 @@
     if (duplicateEmployeeAccount) {
       const codeLabel = profile.employeeCode ? `Mã NV ${profile.employeeCode}` : `Nhân viên ${profile.name}`;
       showToast(`${codeLabel} đã được cấp tài khoản ${duplicateEmployeeAccount.username || ""}. Mỗi người chỉ được cấp một tài khoản.`, true);
-      return;
-    }
-    const duplicateUsername = state.accounts.find((account) => String(account.username || "").toLocaleLowerCase("vi") === username.toLocaleLowerCase("vi"));
-    if (duplicateUsername) {
-      showToast("Tên tài khoản đã tồn tại. Hãy sửa tài khoản trong danh sách thay vì cấp thêm.", true);
       return;
     }
 
@@ -14601,7 +15522,9 @@
       showToast(error?.message || "Không lưu được tài khoản. Vui lòng thử lại.", true);
       return;
     }
-    state.accounts.push(account);
+    if (!state.accounts.some((item) => item && item.id === account.id)) {
+      state.accounts.push(account);
+    }
     elements.accountForm.reset();
     populateAccountRoleOptions();
     syncAccountRoleFields();
@@ -15014,6 +15937,13 @@
     const initialAssessorMode = hasCatalogAssessor ? "catalog" : (getAreaConfiguredAssessorNameForPeriod(targetPeriodId, area) ? "custom" : "catalog");
 
     const isSafety = catalogType === SAFETY_PERIOD_TYPE;
+    const safetyPeriodIdForEdit = getActivePeriodId(SAFETY_PERIOD_TYPE);
+    const matchingSafetyAreaForEdit = !isSafety && safetyPeriodIdForEdit
+      ? getAreasForPeriod(safetyPeriodIdForEdit).find((item) => String(item.code || "").trim().toLocaleLowerCase("vi") === String(area.code || "").trim().toLocaleLowerCase("vi"))
+      : null;
+    const initialSafetyAssessorIds = matchingSafetyAreaForEdit
+      ? (matchingSafetyAreaForEdit.assessorIds || (matchingSafetyAreaForEdit.assessorId ? [matchingSafetyAreaForEdit.assessorId] : []))
+      : [];
 
     openFormModal({
       title: "Sửa zone",
@@ -15076,7 +16006,7 @@
         </div>
         ` : `
         <div class="form-field" style="display: flex; flex-direction: column; gap: 6px;">
-          <span style="font-weight: 600;">Assessor mặc định trên dòng cuối</span>
+          <span style="font-weight: 600;">Assessor mặc định 5S</span>
           <div style="display: flex; gap: 16px; margin: 2px 0 6px;">
             <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.9rem;">
               <input type="radio" name="assessorMode" value="catalog" class="mode-radio" ${initialAssessorMode === "catalog" ? "checked" : ""} style="width: 14px; height: 14px; min-height: 14px; margin: 0; cursor: pointer; accent-color: #0b7f87; vertical-align: middle; flex-shrink: 0;">
@@ -15093,9 +16023,18 @@
           <input name="assessorName" id="edit-area-assessor-name" type="text" value="${escapeHtml(getAreaConfiguredAssessorNameForPeriod(targetPeriodId, area))}" placeholder="Nhập tên assessor mới..." style="${initialAssessorMode === 'custom' ? '' : 'display: none;'}">
         </div>
 
+        ${safetyPeriodIdForEdit ? `
+        <div class="form-field" style="display: flex; flex-direction: column; gap: 6px;">
+          <span style="font-weight: 600;">Danh sách assessor AT đang chấm zone này</span>
+          <div class="zone-check-list" style="max-height: 200px; overflow-y: auto;">
+            ${assessorCheckboxListHtml(initialSafetyAssessorIds, SAFETY_PERIOD_TYPE, safetyPeriodIdForEdit)}
+          </div>
+        </div>
+        ` : ""}
+
         <label class="check-line">
           <input name="highlight" type="checkbox" ${area.highlight ? "checked" : ""}>
-          <span>Tô vàng mã zone</span>
+          <span>Tô vàng mã zone (5S)</span>
         </label>
         `}
       `,
@@ -15137,8 +16076,10 @@
           return false;
         }
 
+        const previousAreaCode = String(area.code || "").trim();
         const beforeLabel = `${area.code} · ${area.departmentHead || "-"} · ${area.summaryGroup || "-"} · ${previousResponsibleName} · Assessor: ${previousAssessorName || "-"}`;
         area.code = String(formData.get("code") || "").trim();
+        area.templateCode = area.code;
 
         const deptHeadMode = String(formData.get("deptHeadMode") || "catalog");
         let nextDepartmentHead = "";
@@ -15407,6 +16348,14 @@
             ...departmentHeadContactWrites,
             refreshLatestPeriodSnapshot(catalogType),
           ]);
+        }
+        if (!isSafety && targetPeriodId === getActivePeriodId(FIVE_S_PERIOD_TYPE) && safetyPeriodIdForEdit) {
+          const checkedSafetyAssessorIds = getCheckedAssessorIds(form);
+          await syncFiveSAssignmentsToSafety({
+            renamedFromCode: previousAreaCode && previousAreaCode !== area.code ? previousAreaCode : "",
+            renamedToCode: previousAreaCode && previousAreaCode !== area.code ? area.code : "",
+            safetyAssessorIdsByCode: new Map([[String(area.code || "").trim().toLocaleLowerCase("vi"), checkedSafetyAssessorIds]]),
+          });
         }
         await Promise.all([
           logAdminChange({
@@ -15755,6 +16704,9 @@
             refreshLatestPeriodSnapshot(catalogType),
           ]);
         }
+        if (catalogType === FIVE_S_PERIOD_TYPE && targetPeriodId === getActivePeriodId(FIVE_S_PERIOD_TYPE)) {
+          await syncFiveSAssignmentsToSafety();
+        }
         await Promise.all([
           logAdminChange({
             subjectLabel: "Trưởng phòng",
@@ -16053,11 +17005,11 @@
         ${isViewer ? `
           <label>
             <span>Tên người xem</span>
-            <input name="viewerName" type="text" value="${escapeHtml(account.name || '')}" required>
+            <input name="viewerName" type="text" value="${escapeHtml(account.name || '')}" placeholder="Không bắt buộc">
           </label>
           <label>
             <span>Chức vụ</span>
-            <input name="viewerPosition" type="text" value="${escapeHtml(account.position || '')}" required>
+            <input name="viewerPosition" type="text" value="${escapeHtml(account.position || '')}" placeholder="Không bắt buộc">
           </label>
         ` : ''}
         ${!isAdmin ? `
@@ -16085,7 +17037,7 @@
         const password = String(formData.get('password') || '');
         const viewerName = isViewer ? String(formData.get('viewerName') || '').trim() : '';
         const viewerPosition = isViewer ? String(formData.get('viewerPosition') || '').trim() : '';
-        if (!nextDisplayName || (!isAdmin && !username) || (isViewer && (!viewerName || !viewerPosition))) {
+        if (!nextDisplayName || (!isAdmin && !username)) {
           showToast('Vui lòng nhập đủ thông tin tài khoản.', true);
           return false;
         }
@@ -16672,8 +17624,11 @@
   }
 
   function addSafetyRecord() {
-    if (!canAddSafetyEvaluation(currentUser)) {
-      showToast("Bạn không có quyền thêm đánh giá an toàn.", true);
+    const isSelfMode = activeSafetyReport === "self-assessment";
+    if (isSelfMode ? !canAddSelfSafetyEvaluation(currentUser) : !canAddSafetyEvaluation(currentUser)) {
+      showToast(isSelfMode
+        ? "Chỉ người quản lý Zone hoặc Admin mới có quyền thêm tự đánh giá an toàn."
+        : "Bạn không có quyền thêm đánh giá an toàn.", true);
       return;
     }
     const selectedPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
@@ -16682,7 +17637,7 @@
       return;
     }
 
-    openSafetyRecordForm(null);
+    openSafetyRecordForm(null, { evaluationMode: isSelfMode ? SAFETY_EVALUATION_MODE_SELF : SAFETY_EVALUATION_MODE_ASSESSMENT });
   }
 
   function editSafetyRecord(recordId) {
@@ -16694,7 +17649,7 @@
       showToast("Bạn chỉ có quyền thêm các đối sách liên quan đến Zone của mình.", true);
       return;
     }
-    openSafetyRecordForm(record);
+    openSafetyRecordForm(record, { evaluationMode: isSelfSafetyRecord(record) ? SAFETY_EVALUATION_MODE_SELF : SAFETY_EVALUATION_MODE_ASSESSMENT });
   }
 
   function deleteSafetyRecord(recordId) {
@@ -16708,10 +17663,11 @@
       return;
     }
 
+    const isSelfRecord = isSelfSafetyRecord(record);
     const period = getPeriod(record.periodId);
     const area = getAreaForPeriod(record.periodId, record.areaId);
     openConfirmModal({
-      title: "Xóa báo cáo đánh giá an toàn",
+      title: isSelfRecord ? "Xóa báo cáo tự đánh giá an toàn" : "Xóa báo cáo đánh giá an toàn",
       message: "Bạn có chắc muốn xóa báo cáo này không?",
       confirmText: "Xóa",
       danger: true,
@@ -16723,7 +17679,7 @@
         await deleteUnusedPhotoFiles(collectPhotoUrls([recordCopy]));
         pushUndoAction({
           type: "safetyRecord",
-          description: `Xóa báo cáo AT${area?.code ? " Zone " + area.code : ""}: ${record.note || ""}`,
+          description: `Xóa ${isSelfRecord ? "tự đánh giá AT" : "báo cáo AT"}${area?.code ? " Zone " + area.code : ""}: ${record.note || ""}`,
           recordId: record.id,
           periodId: record.periodId,
           areaCode: area?.code || "",
@@ -16732,7 +17688,7 @@
           deletedMarker,
           isNew: false,
         });
-        showToast("Đã xóa báo cáo an toàn.");
+        showToast(isSelfRecord ? "Đã xóa báo cáo tự đánh giá an toàn." : "Đã xóa báo cáo an toàn.");
         renderAll();
       },
       onError(error) {
@@ -16741,8 +17697,11 @@
     });
   }
 
-  function openSafetyRecordForm(record = null) {
+  function openSafetyRecordForm(record = null, options = {}) {
     const isNew = !record;
+    const isSelfMode = record
+      ? isSelfSafetyRecord(record)
+      : (normalizeSafetyEvaluationMode(options.evaluationMode || getActiveSafetyEvaluationMode()) === SAFETY_EVALUATION_MODE_SELF);
     const selectedPeriodId = getActivePeriodId(SAFETY_PERIOD_TYPE);
     const period = getPeriod(isNew ? selectedPeriodId : record.periodId);
     const periodId = period?.id || "";
@@ -16757,8 +17716,11 @@
     if (blockIfArchivedPeriod(periodId, SAFETY_PERIOD_TYPE)) {
       return;
     }
-    if (isNew ? !canAddSafetyEvaluation(currentUser) : (!canUseSafety(currentUser) && !canManageSafetyCountermeasure(record))) {
-      showToast("Bạn không có quyền cập nhật đánh giá an toàn.", true);
+    const canAddForMode = isSelfMode ? canAddSelfSafetyEvaluation(currentUser, periodId) : canAddSafetyEvaluation(currentUser, periodId);
+    if (isNew ? !canAddForMode : (!canUseSafety(currentUser) && !canManageSafetyRecord(record) && !canManageSafetyCountermeasure(record))) {
+      showToast(isSelfMode && isNew
+        ? "Chỉ người quản lý Zone hoặc Admin mới có quyền thêm tự đánh giá an toàn."
+        : "Bạn không có quyền cập nhật đánh giá an toàn.", true);
       return;
     }
     const countermeasureOnly = Boolean(record) && !canManageSafetyRecord(record) && canManageSafetyCountermeasure(record);
@@ -16767,12 +17729,18 @@
       return;
     }
 
-    const allowedIds = getAllowedAreaIds(currentUser, periodId);
+    const isSelfZoneOwnerScoped = isSelfMode && !isAdminAccount(currentUser) && !countermeasureOnly;
+    const allowedIds = isSelfZoneOwnerScoped
+      ? getSelfSafetyOwnedAreaIds(currentUser, periodId, record?.issueDate || "")
+      : getAllowedAreaIds(currentUser, periodId);
+    const allowAnyReportableArea = !isSelfZoneOwnerScoped && (isNew || countermeasureOnly);
     const selectedArea = record
       ? getAreaForPeriod(periodId, record.areaId)
-      : getAreasForPeriod(periodId).find(isReportableSafetyArea);
-    if (!selectedArea || (!isNew && !countermeasureOnly && !allowedIds.has(selectedArea.id) && !canManageSafetyCountermeasure(record))) {
-      showToast("Tài khoản này chưa được phân quyền zone an toàn.", true);
+      : getAreasForPeriod(periodId).find((area) => isReportableSafetyArea(area) && (allowAnyReportableArea || allowedIds.has(area.id)));
+    if (!selectedArea || (!allowAnyReportableArea && !allowedIds.has(selectedArea.id) && !canManageSafetyCountermeasure(record))) {
+      showToast(isSelfZoneOwnerScoped
+        ? "Tài khoản này chưa được phân công quản lý Zone nào để tự đánh giá an toàn."
+        : "Tài khoản này chưa được phân quyền zone an toàn.", true);
       return;
     }
 
@@ -16780,9 +17748,9 @@
     const safetyPhotoAnnotationAttrs = (field, editable) =>
       "data-safety-record-id=\"" + escapeHtml(record?.id || "") + "\" data-safety-photo-field=\"" + field + "\" data-safety-annotations=\"" +
       escapeHtml(JSON.stringify(record?.[field] || [])) + "\" data-safety-annotation-editable=\"" + (editable ? "true" : "false") + "\" data-safety-source-pending=\"false\"";
-    const canEditIssue = isNew ? canAddSafetyEvaluation(currentUser) : canManageSafetyRecord(record);
+    const canEditIssue = isNew ? canAddForMode : canManageSafetyRecord(record);
     const canEditCountermeasure = isNew
-      ? isAdminAccount(currentUser)
+      ? (isAdminAccount(currentUser) || (isSelfMode && canAddForMode))
       : (isAdminAccount(currentUser) || canManageSafetyCountermeasure(record));
     const issueDisabledAttr = canEditIssue ? "" : " disabled";
     const safetyPhotoEditorHtml = (inputName, removeName, photoUrl, alt, annotationField, editable) => {
@@ -16922,7 +17890,9 @@
       )
     );
 
-    const safetyDraftKey = isNew ? `safety_new_${periodId}` : `safety_edit_${record.id}`;
+    const safetyDraftKey = isNew
+      ? (isSelfMode ? `self_safety_new_${periodId}` : `safety_new_${periodId}`)
+      : (isSelfMode ? `self_safety_edit_${record.id}` : `safety_edit_${record.id}`);
     const rawSafetyDraft = window.FormDraftManager?.getDraft(safetyDraftKey);
     if (rawSafetyDraft && typeof rawSafetyDraft === "object") {
       rawSafetyDraft.photoDataUrl = cleanSafetyDraftPhotoUrl(rawSafetyDraft.photoDataUrl);
@@ -17020,9 +17990,14 @@
 
     const requestedAreaId = safetyDraft?.areaId || (isNew ? "" : selectedArea.id);
     const availableAreaIds = new Set(getAreasForPeriod(periodId)
-      .filter((area) => isReportableSafetyArea(area) && (isNew || countermeasureOnly || allowedIds.has(area.id)))
+      .filter((area) => isReportableSafetyArea(area) && (allowAnyReportableArea || allowedIds.has(area.id)))
       .map((area) => area.id));
-    const effectiveAreaId = availableAreaIds.has(requestedAreaId) ? requestedAreaId : (record?.areaId || "");
+    const singleSelfAreaId = isNew && isSelfZoneOwnerScoped && availableAreaIds.size === 1
+      ? [...availableAreaIds][0]
+      : "";
+    const effectiveAreaId = availableAreaIds.has(requestedAreaId)
+      ? requestedAreaId
+      : (record?.areaId || singleSelfAreaId || "");
     const effectiveIssueDate = safetyDraft?.issueDate || issueDate;
     const effectiveDisplayIssueDate = safetyDraft?.issueDate ? formatDateDisplay(safetyDraft.issueDate) : displayIssueDate;
     const effectiveNote = safetyDraft?.note ?? (record?.note || "");
@@ -17039,7 +18014,7 @@
     const effectiveEmployeeCode = safetyDraft?.employeeCode ?? (record ? getIssueEmployeeCode(row) : "");
     const effectiveIssueItemLabel = safetyDraft?.issueItemLabel ?? (record ? getIssueItemLabel(row) : "Nhận diện nguy cơ mất an toàn");
 
-    openFormModal({
+    openFormModal(Object.assign({
       title: isNew ? "Thêm báo cáo đánh giá an toàn" : countermeasureOnly ? "Cập nhật cải tiến / xử lý" : "Sửa báo cáo đánh giá an toàn",
       submitText: countermeasureOnly ? "Lưu xử lý" : "Lưu báo cáo",
       draftKey: safetyDraftKey,
@@ -17055,15 +18030,19 @@
         : "",
       modalClass: "safety-record-modal",
       html: "<div class=\"modal-context\">" +
-          "<span><strong>Nguồn:</strong> Đánh giá an toàn nhà máy</span>" +
+          "<span><strong>Nguồn:</strong> " + (isSelfMode ? "Tự đánh giá an toàn" : "Đánh giá an toàn nhà máy") + "</span>" +
         "</div>" +
         (countermeasureOnly ? "<p class=\"findings-countermeasure-permission-note\">Bạn được cập nhật đối sách cải tiến/xử lý, ảnh sau cải tiến, đảm nhiệm (PIC), kế hoạch và ngày dự kiến hoàn thành của Zone này.</p>" : "") +
-        (isNew && !isAdminAccount(currentUser) ? "<p class=\"findings-countermeasure-permission-note\">Đối sách cải tiến, ảnh sau cải tiến, đảm nhiệm (PIC), kế hoạch và ngày dự kiến hoàn thành sẽ do quản lý Zone hoặc Admin cập nhật sau khi tiếp nhận.</p>" : "") +
+        (isNew && !canEditCountermeasure
+          ? "<p class=\"findings-countermeasure-permission-note\">Đối sách cải tiến, ảnh sau cải tiến, đảm nhiệm (PIC), kế hoạch và ngày dự kiến hoàn thành sẽ do quản lý Zone hoặc Admin cập nhật sau khi tiếp nhận.</p>"
+          : (isNew && isSelfMode && !isAdminAccount(currentUser)
+            ? "<p class=\"findings-countermeasure-permission-note\">Bắt buộc nhập nội dung vấn đề. Phần đối sách cải tiến, ảnh sau cải tiến, đảm nhiệm (PIC), kế hoạch và ngày dự kiến hoàn thành có thể nhập ngay hoặc bổ sung sau khi chỉnh sửa.</p>"
+            : "")) +
         "<div class=\"safety-vertical-form\">" +
           "<div class=\"finding-form-group\">" +
             "<label class=\"finding-form-label\">Zone <span class=\"required-star\">*</span></label>" +
             "<div class=\"finding-form-control\">" +
-              "<select name=\"areaId\" required aria-label=\"Zone\"" + issueDisabledAttr + ">" + getSafetyAreaOptions(periodId, effectiveAreaId, (isNew || countermeasureOnly) ? null : allowedIds, isNew ? "Chọn Zone AT" : "") + "</select>" +
+              "<select name=\"areaId\" required aria-label=\"Zone\"" + issueDisabledAttr + ">" + getSafetyAreaOptions(periodId, effectiveAreaId, allowAnyReportableArea ? null : allowedIds, isNew ? "Chọn Zone AT" : "") + "</select>" +
             "</div>" +
           "</div>" +
 
@@ -17233,7 +18212,11 @@
           return true;
         }
         const selected = getAreaForPeriod(periodId, String(formData.get("areaId") || ""));
-        if (!selected || !isReportableSafetyArea(selected) || (!isNew && !allowedIds.has(selected.id) && !canManageSafetyCountermeasure({ ...(record || {}), periodId, areaId: selected.id }))) {
+        if (isSelfZoneOwnerScoped && (!selected || !isReportableSafetyArea(selected) || !allowedIds.has(selected.id))) {
+          showToast("Bạn chỉ có quyền tự đánh giá an toàn cho Zone mình quản lý.", true);
+          return false;
+        }
+        if (!selected || !isReportableSafetyArea(selected) || (!allowAnyReportableArea && !allowedIds.has(selected.id) && !canManageSafetyCountermeasure({ ...(record || {}), periodId, areaId: selected.id }))) {
           showToast(isNew ? "Vui lòng chọn Zone hợp lệ." : "Bạn không có quyền cập nhật Zone này.", true);
           return false;
         }
@@ -17283,6 +18266,7 @@
           id: record?.id || makeId("safety"),
           periodId,
           areaId: selected.id,
+          evaluationMode: isSelfMode ? SAFETY_EVALUATION_MODE_SELF : "",
           issueDate: parsedIssueDate.date,
           issueLocation: "Zone " + selected.code,
           issueDay: parsedIssueDate.day,
@@ -17344,7 +18328,7 @@
         ]);
         pushUndoAction({
           type: "safetyRecord",
-          description: `Báo cáo AT Zone ${selected.code}: ${payload.note || ""}`,
+          description: `${isSelfMode ? "Tự đánh giá AT" : "Báo cáo AT"} Zone ${selected.code}: ${payload.note || ""}`,
           recordId: payload.id,
           periodId,
           areaCode: selected.code,
@@ -17359,14 +18343,18 @@
         if (elements.safetyYearFilter && parsedIssueDate.year) {
           elements.safetyYearFilter.value = String(parsedIssueDate.year);
         }
-        showToast(isNew ? "Đã thêm báo cáo an toàn." : "Đã cập nhật báo cáo an toàn.");
+        showToast(isSelfMode
+          ? (isNew ? "Đã thêm báo cáo tự đánh giá an toàn." : "Đã cập nhật báo cáo tự đánh giá an toàn.")
+          : (isNew ? "Đã thêm báo cáo an toàn." : "Đã cập nhật báo cáo an toàn."));
         renderAll();
         return true;
       },
       onError(error) {
         showToast(error?.message || "Không lưu được báo cáo An toàn. Vui lòng thử lại.", true);
       },
-    });
+    }, isSelfMode ? {
+      title: isNew ? "Thêm báo cáo tự đánh giá an toàn" : countermeasureOnly ? "Cập nhật cải tiến / xử lý" : "Sửa báo cáo tự đánh giá an toàn",
+    } : null));
 
     bindSafetyPhotoEditors(elements.modalBody);
     if (safetyDraft?.photoDataUrl) {
@@ -17574,12 +18562,14 @@
     }
 
     const period = getPeriod(periodId);
+    const evaluationMode = normalizeSafetyEvaluationMode(options.evaluationMode || SAFETY_EVALUATION_MODE_ASSESSMENT);
+    const isSelfMode = evaluationMode === SAFETY_EVALUATION_MODE_SELF;
     const areaId = Object.prototype.hasOwnProperty.call(options, "areaId")
       ? options.areaId
       : elements.safetyAreaFilter?.value || "";
     const rows = Number.isInteger(Number(options.year))
-      ? getSafetyRowsForYear(Number(options.year), { areaId }).filter((row) => !options.month || getSafetyIssueMonth(row) === Number(options.month))
-      : getIssueRecords(periodId, { areaId });
+      ? getSafetyRowsForYear(Number(options.year), { areaId, evaluationMode }).filter((row) => !options.month || getSafetyIssueMonth(row) === Number(options.month))
+      : getIssueRecords(periodId, { areaId, evaluationMode });
     const filteredRows = rows.filter((row) => {
       if (options.status && normalizeIssueStatus(row.score.issueStatus) !== options.status) return false;
       if (options.source && normalizeFoundChannel(row.score.foundChannel) !== normalizeFoundChannel(options.source)) return false;
@@ -17587,7 +18577,8 @@
     });
     const logoImage = await loadWorkbookLogoImage("images/Logo.jpg", "legroup-logo.png", 1, 1);
     const bytes = await buildSafetyXlsxWorkbook(periodId, filteredRows, logoImage);
-    const safeName = `danh-gia-an-toan-thang-${period?.month || "x"}-${period?.year || "x"}.xlsx`;
+    const prefix = isSelfMode ? "tu-danh-gia-an-toan-thang-" : "danh-gia-an-toan-thang-";
+    const safeName = `${prefix}${period?.month || "x"}-${period?.year || "x"}.xlsx`;
     downloadFile(safeName, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   }
 
@@ -17617,13 +18608,14 @@
       await exportFactoryRiskExcel();
       return;
     }
-    await exportSafetyAssessmentExcel();
+    await exportSafetyAssessmentExcel(reportId === "self-assessment" ? SAFETY_EVALUATION_MODE_SELF : SAFETY_EVALUATION_MODE_ASSESSMENT);
   }
 
   function getActiveSafetyExcelExportLabel() {
     const reportId = activeSafetyReport || "assessment";
     if (reportId === "identification") return "tổng hợp nhận diện nguy cơ";
     if (reportId === "factory") return "tổng hợp nguy cơ nhà máy";
+    if (reportId === "self-assessment") return "tự đánh giá an toàn";
     return "đánh giá an toàn";
   }
 
@@ -17638,7 +18630,7 @@
     });
   }
 
-  async function exportSafetyAssessmentExcel() {
+  async function exportSafetyAssessmentExcel(evaluationMode = getActiveSafetyEvaluationMode()) {
     if (!requireExportAction("Bạn không có quyền xuất file đánh giá an toàn.")) {
       return;
     }
@@ -17652,6 +18644,7 @@
       source: elements.safetySourceFilter?.value || "",
       year: filters.year,
       month: filters.month,
+      evaluationMode,
     });
   }
 
@@ -17682,6 +18675,7 @@
   function normalizePageJsonPage(page = "") {
     const value = String(page || "").trim();
     if (["five-s", "5s", "assessor", "summary"].includes(value)) return "five-s";
+    if (["safety-self-assessment", "self-assessment", "tu-danh-gia-an-toan"].includes(value)) return "safety-self-assessment";
     if (["safety-assessment", "assessment", "danh-gia-an-toan"].includes(value)) return "safety-assessment";
     if (["risk-identification", "identification", "tong-hop-nhan-dien-nguy-co"].includes(value)) return "risk-identification";
     if (["factory-risk", "factory", "tong-hop-nguy-co-nha-may"].includes(value)) return "factory-risk";
@@ -17694,6 +18688,7 @@
       return requestedPage;
     }
     if (activeTab === "safety") {
+      if (activeSafetyReport === "self-assessment") return "safety-self-assessment";
       if (activeSafetyReport === "identification") return "risk-identification";
       if (activeSafetyReport === "factory") return "factory-risk";
       return "safety-assessment";
@@ -17705,6 +18700,7 @@
     return {
       "five-s": "chấm điểm 5S",
       "safety-assessment": "đánh giá an toàn",
+      "safety-self-assessment": "tự đánh giá an toàn",
       "risk-identification": "tổng hợp nhận diện nguy cơ",
       "factory-risk": "tổng hợp nguy cơ nhà máy",
     }[normalizePageJsonPage(page)] || "trang hiện tại";
@@ -17741,7 +18737,8 @@
     const safetyPeriod = getPeriod(getActivePeriodId(SAFETY_PERIOD_TYPE));
     const filters = getSafetyExcelFilters(safetyPeriod);
     const areaId = page === "factory-risk" ? "" : elements.safetyAreaFilter?.value || "";
-    const yearRows = getSafetyRowsForYear(filters.year, { areaId });
+    const evaluationMode = page === "safety-self-assessment" ? SAFETY_EVALUATION_MODE_SELF : SAFETY_EVALUATION_MODE_ASSESSMENT;
+    const yearRows = getSafetyRowsForYear(filters.year, { areaId, evaluationMode });
     const monthRows = yearRows.filter((row) => getSafetyIssueMonth(row) === filters.month);
     const reportPeriod = page === "factory-risk"
       ? safetyPeriod
@@ -18060,17 +19057,19 @@
       return;
     }
 
+    const evaluationMode = normalizeSafetyEvaluationMode(options.evaluationMode || getActiveSafetyEvaluationMode());
+    const isSelfMode = evaluationMode === SAFETY_EVALUATION_MODE_SELF;
     const areaId = Object.prototype.hasOwnProperty.call(options, "areaId")
       ? options.areaId
       : elements.safetyAreaFilter?.value || "";
-    const reportRows = getIssueRecords(periodId, { areaId });
+    const reportRows = getIssueRecords(periodId, { areaId, evaluationMode });
     const openRows = reportRows.filter((row) => isIssueOpen(row.score));
     const { recipients, missingAreaCodes } = collectSafetyRecipients(reportRows, periodId);
     const recipientEmails = recipients.map((recipient) => recipient.email).join(", ");
     const issueAreaCodes = [...new Set(reportRows.map((row) => row.area?.code).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, "vi"));
     if (!reportRows.length) {
-      showToast("Không có dữ liệu ĐG AT để gửi báo cáo.", true);
+      showToast(isSelfMode ? "Không có dữ liệu tự ĐG AT để gửi báo cáo." : "Không có dữ liệu ĐG AT để gửi báo cáo.", true);
       return;
     }
 
@@ -18132,9 +19131,9 @@
     const reportSummaryText = reportSummaryLines.join("\n");
 
     openFormModal({
-      title: "Gửi báo cáo ĐG AT cho trưởng phòng",
+      title: isSelfMode ? "Gửi báo cáo tự ĐG AT cho trưởng phòng" : "Gửi báo cáo ĐG AT cho trưởng phòng",
       submitText: "Copy email",
-      extraActions: `<button class="primary-button" type="button" data-action="send-safety-report-mail" data-period-id="${escapeHtml(periodId)}" data-area-id="${escapeHtml(areaId)}" ${recipients.length ? "" : "disabled"}>Gửi riêng từng trưởng phòng</button>`,
+      extraActions: `<button class="primary-button" type="button" data-action="send-safety-report-mail" data-period-id="${escapeHtml(periodId)}" data-area-id="${escapeHtml(areaId)}" data-evaluation-mode="${escapeHtml(evaluationMode)}" ${recipients.length ? "" : "disabled"}>Gửi riêng từng trưởng phòng</button>`,
       extraRightActions: `<button class="primary-button" type="button" id="copy-safety-report-summary-btn" data-action="copy-safety-report-summary">Copy báo cáo</button>`,
       html: `
         <div class="modal-context">
@@ -18191,15 +19190,17 @@
     }
 
     const period = getPeriod(periodId);
+    const evaluationMode = normalizeSafetyEvaluationMode(options.evaluationMode || getActiveSafetyEvaluationMode());
+    const isSelfMode = evaluationMode === SAFETY_EVALUATION_MODE_SELF;
     const areaId = Object.prototype.hasOwnProperty.call(options, "areaId")
       ? options.areaId
       : elements.safetyAreaFilter?.value || "";
-    const reportRows = getIssueRecords(periodId, { areaId });
+    const reportRows = getIssueRecords(periodId, { areaId, evaluationMode });
     const openRows = reportRows.filter((row) => isIssueOpen(row.score));
     const { recipients, missingAreaCodes } = collectSafetyRecipients(reportRows, periodId);
 
     if (!reportRows.length) {
-      showToast("Không có dữ liệu ĐG AT để gửi báo cáo.", true);
+      showToast(isSelfMode ? "Không có dữ liệu tự ĐG AT để gửi báo cáo." : "Không có dữ liệu ĐG AT để gửi báo cáo.", true);
       return;
     }
 
@@ -18218,11 +19219,12 @@
       const bytes = await buildSafetyXlsxWorkbook(periodId, recipientRows, logoImage);
       const headPart = makeSafeFilenamePart(recipient.departmentHeads.join("-") || recipient.email);
       const zonePart = makeSafeFilenamePart(recipient.areaCodes.join("-"));
-      const safeName = `danh-gia-an-toan-${period?.month || "x"}-${period?.year || "x"}-${headPart}-${zonePart}.xlsx`;
+      const filePrefix = isSelfMode ? "tu-danh-gia-an-toan-" : "danh-gia-an-toan-";
+      const safeName = `${filePrefix}${period?.month || "x"}-${period?.year || "x"}-${headPart}-${zonePart}.xlsx`;
 
       return {
         recipient: recipient.email,
-        subject: `[LeGroup 5S] Báo cáo đánh giá an toàn ${period ? periodLabel(period) : ""}`.trim(),
+        subject: `[LeGroup 5S] ${isSelfMode ? "Báo cáo tự đánh giá an toàn" : "Báo cáo đánh giá an toàn"} ${period ? periodLabel(period) : ""}`.trim(),
         body: buildSafetyReportMailBody(period, recipientRows, recipientOpenRows, [], recipient),
         filename: safeName,
         attachmentMime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -21137,61 +22139,1098 @@
     });
   }
 
-  function renderAuditFilterToolbar(entries, canExport = false) {
-    const zones = new Set();
-    entries.forEach((entry) => {
-      auditEntryZone(entry).split(", ").filter(Boolean).forEach((zone) => zones.add(zone));
+  const AUDIT_IGNORED_DISPLAY_LABELS = new Set([
+    "id", "period id", "periodid",
+    "account username", "accountusername", "improvement response previous status", "improvementresponsepreviousstatus",
+    "rows shape", "rowsshape", "source score id", "sourcescoreid", "deleted at", "deletedat",
+    "deleted by", "deletedby", "photo annotations by row", "photoannotationsbyrow",
+    "issue date is custom", "issuedateiscustom", "report date is custom", "reportdateiscustom",
+  ]);
+
+  const AUDIT_LEGACY_FIELD_TRANSLATIONS = Object.freeze({
+    inspector: "Người kiểm tra",
+    "inspection date": "Ngày kiểm tra",
+    "score date": "Ngày chấm",
+    "score source": "Loại phiếu",
+    "item id": "Hạng mục 5S",
+    "criterion id": "Tiêu chí chấm",
+    "completion level confirm": "Xác nhận cấp độ sau xử lý",
+    "completion stop6confirm": "Xác nhận STOP 6 sau xử lý",
+    "completion stop 6 confirm": "Xác nhận STOP 6 sau xử lý",
+    "department head name": "Tên trưởng phòng",
+    "department head": "Trưởng phòng",
+    "department head employee code": "Mã nhân viên trưởng phòng",
+    "improvement content": "Nội dung cải tiến / xử lý",
+    "improvement response by": "Tài khoản phản hồi cải tiến",
+    "improvement response at": "Thời điểm phản hồi cải tiến",
+    "countermeasure updated by": "Tài khoản cập nhật biện pháp khắc phục",
+    "countermeasure updated at": "Thời điểm cập nhật biện pháp khắc phục",
+    "countermeasure date": "Ngày xử lý biện pháp khắc phục",
+    countermeasure: "Biện pháp khắc phục",
+    "created by account id": "Tài khoản tạo",
+    "created by": "Người tạo",
+    "updated by": "Tài khoản cập nhật",
+    "action plan": "Kế hoạch đối sách",
+    "action owner": "Người phụ trách",
+    "issue status": "Tình trạng",
+    "issue level": "Cấp độ rủi ro",
+    "issue type": "Phân loại STOP 6",
+    "issue count": "Số lần phát hiện",
+    "issue found by": "Người phát hiện",
+    "found channel": "Nguồn phát hiện",
+    "issue item label": "Hạng mục",
+    "issue date": "Ngày phát hiện",
+    "issue day": "Ngày trong tháng phát hiện",
+    "issue month": "Tháng phát hiện",
+    "issue location": "Zone",
+    "completed date": "Ngày hoàn thành thực tế",
+    "completion date": "Ngày hoàn thành",
+    "due date": "Hạn xử lý",
+    "display name": "Tên hiển thị",
+    username: "Tên đăng nhập",
+    "employee code": "Mã nhân viên",
+    "safety target": "Mục tiêu an toàn",
+    "summary group": "Nhóm bộ phận",
+    "five s scorer id": "Quản lý Zone 5S",
+    "five s assessor id": "Người đánh giá 5S",
+    "safety scorer id": "Quản lý Zone an toàn",
+    "safety assessor id": "Người đánh giá an toàn",
+    "scorer id": "Quản lý Zone",
+    "scorer name": "Quản lý Zone",
+    "assessor id": "Người đánh giá",
+    "assessor ids": "Danh sách người đánh giá",
+    "assessor name": "Người đánh giá",
+    assessor: "Người đánh giá",
+    assessors: "Danh sách người đánh giá",
+    "manager id": "Quản lý Zone",
+    "manager name": "Quản lý Zone",
+    managers: "Danh sách Quản lý Zone",
+    "responsible name": "Người phụ trách Zone",
+    "at5s member id": "Thành viên Ban AT - 5S",
+    "area id": "Zone",
+    "area ids": "Zone được phân công",
+    "five s area ids": "Zone 5S được phân công",
+    "safety area ids": "Zone an toàn được phân công",
+    "area code": "Mã Zone",
+    "zone id": "Zone",
+    "zone codes": "Danh sách mã Zone",
+    "access types": "Phạm vi quyền",
+    "roles by type": "Vai trò theo mục",
+    permissions: "Quyền tài khoản",
+    role: "Vai trò",
+    active: "Trạng thái tài khoản",
+    archived: "Khóa kỳ đánh giá",
+    benchmark: "Mức chuẩn mục tiêu 5S",
+    "performer title": "Chức danh người thực hiện",
+    "checker title": "Chức danh người kiểm tra",
+    "checker department": "Bộ phận người kiểm tra",
+    performer: "Người thực hiện",
+    checker: "Người kiểm tra",
+    department: "Bộ phận",
+    instruction: "Hướng dẫn báo cáo",
+    "report date": "Ngày báo cáo",
+    "photo data url": "Ảnh hiện trường",
+    "photo name": "Tên ảnh hiện trường",
+    "photo annotations": "Nét khoanh ảnh hiện trường",
+    "after photo data url": "Ảnh sau xử lý",
+    "after photo name": "Tên ảnh sau xử lý",
+    "after photo annotations": "Nét khoanh ảnh sau xử lý",
+    "template code": "Mã mẫu Zone",
+    order: "Thứ tự hiển thị",
+    highlight: "Đánh dấu nổi bật",
+    title: "Tiêu đề",
+    body: "Nội dung chi tiết",
+    intro: "Giới thiệu",
+    hint: "Gợi ý",
+    "admin note": "Ghi chú quản trị",
+    "image url": "Ảnh hướng dẫn",
+    annotations: "Nét khoanh trên ảnh",
+    steps: "Các bước hướng dẫn",
+    images: "Danh sách ảnh",
+    reason: "Lý do",
+    type: "Loại kỳ đánh giá",
+    code: "Mã Zone",
+    month: "Tháng",
+    year: "Năm",
+    name: "Tên",
+    label: "Nhãn hiển thị",
+    email: "Email",
+    emails: "Danh sách Email",
+    owner: "Người phụ trách",
+    shift: "Ca làm việc",
+    progress: "Tiến độ",
+    problem: "Vấn đề phát hiện",
+    location: "Vị trí",
+    area: "Zone",
+    note: "Nội dung",
+    status: "Trạng thái",
+    score: "Điểm",
+    enabled: "Trạng thái kích hoạt",
+  });
+
+  const AUDIT_CRITERIA_MAP = Object.freeze({
+    "phan-loai": "Phân loại",
+    "phan loai": "Phân loại",
+    "phân loại": "Phân loại",
+    "sap-xep": "Sắp xếp",
+    "sap xep": "Sắp xếp",
+    "sắp xếp": "Sắp xếp",
+    "lau-don": "Lau dọn",
+    "lau don": "Lau dọn",
+    "lau dọn": "Lau dọn",
+    diem: "Điểm",
+    "điểm": "Điểm",
+    sort: "Phân loại",
+    "set-in-order": "Sắp xếp",
+    "set in order": "Sắp xếp",
+    set_in_order: "Sắp xếp",
+    shine: "Lau dọn",
+    standardize: "Săn sóc",
+    sustain: "Sẵn sàng",
+  });
+
+  const AUDIT_CALENDAR_ICON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+
+  const auditLookupCache = {
+    signature: "",
+    index: null,
+  };
+  const auditScopeOperationsCache = new Map();
+  let auditSearchDebounceTimer = null;
+
+  function createAuditLookupIndex() {
+    const accounts = Array.isArray(state?.accounts) ? state.accounts : [];
+    const accountsById = new Map();
+    const accountsByUsername = new Map();
+    let adminAccount = null;
+    for (let i = 0; i < accounts.length; i += 1) {
+      const acc = accounts[i];
+      if (!acc) continue;
+      if (acc.id) accountsById.set(String(acc.id), acc);
+      if (acc.username) accountsByUsername.set(String(acc.username).toLowerCase(), acc);
+      if (!adminAccount && String(acc.role || "").toLowerCase() === "admin") adminAccount = acc;
+    }
+
+    const scores = Array.isArray(state?.scores) ? state.scores : [];
+    const scoresById = new Map();
+    for (let i = 0; i < scores.length; i += 1) {
+      const s = scores[i];
+      if (s?.id) scoresById.set(String(s.id), s);
+    }
+
+    const periods = Array.isArray(state?.periods) ? state.periods : [];
+    const periodsById = new Map();
+    const periodLabelById = new Map();
+    for (let i = 0; i < periods.length; i += 1) {
+      const p = periods[i];
+      if (!p?.id) continue;
+      periodsById.set(String(p.id), p);
+      periodLabelById.set(String(p.id), periodLabel(p));
+    }
+
+    const managersById = new Map();
+    const allManagers = [...(state?.managers || []), ...(state?.safetyManagers || [])];
+    for (let i = 0; i < allManagers.length; i += 1) {
+      const m = allManagers[i];
+      if (m?.id) managersById.set(String(m.id), m);
+    }
+
+    const employeeCodeByName = new Map();
+    const allPeople = [
+      ...allManagers,
+      ...(state?.assessors || []),
+      ...(state?.safetyAssessors || []),
+      ...(state?.at5sMembers || []),
+    ];
+    for (let i = 0; i < allPeople.length; i += 1) {
+      const person = allPeople[i];
+      if (person?.name && person?.employeeCode) {
+        employeeCodeByName.set(String(person.name).trim().toLocaleLowerCase("vi"), String(person.employeeCode).trim());
+      }
+    }
+
+    return {
+      accountsById,
+      accountsByUsername,
+      adminAccount,
+      scoresById,
+      periodsById,
+      periodLabelById,
+      managersById,
+      employeeCodeByName,
+      areasByPeriodScope: new Map(),
+      zoneMetaCache: new Map(),
+      actorCache: new WeakMap(),
+    };
+  }
+
+  function getAuditLookupIndex() {
+    const historyArr = state?.history;
+    const scoresArr = state?.scores;
+    const accountsArr = state?.accounts;
+    const areasArr = state?.areas;
+    const safetyAreasArr = state?.safetyAreas;
+    const periodsArr = state?.periods;
+    const sig = `${historyArr?.length || 0}|${scoresArr?.length || 0}|${accountsArr?.length || 0}|${areasArr?.length || 0}|${safetyAreasArr?.length || 0}|${periodsArr?.length || 0}`;
+    if (auditLookupCache.index
+      && auditLookupCache.signature === sig
+      && auditLookupCache.historyRef === historyArr
+      && auditLookupCache.accountsRef === accountsArr
+      && auditLookupCache.scoresRef === scoresArr) {
+      return auditLookupCache.index;
+    }
+    const index = createAuditLookupIndex();
+    auditLookupCache.signature = sig;
+    auditLookupCache.historyRef = historyArr;
+    auditLookupCache.accountsRef = accountsArr;
+    auditLookupCache.scoresRef = scoresArr;
+    auditLookupCache.index = index;
+    auditScopeOperationsCache.clear();
+    return index;
+  }
+
+  function formatAuditDateTimeParts(value) {
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) {
+      return {
+        valid: false,
+        time: "--:--:--",
+        date: "Chưa rõ ngày",
+        dateIso: "",
+        full: "-",
+        verbose: "Chưa rõ thời gian",
+        epochMs: 0,
+      };
+    }
+    const pad = (n) => String(n).padStart(2, "0");
+    const hh = pad(date.getHours());
+    const mm = pad(date.getMinutes());
+    const ss = pad(date.getSeconds());
+    const dd = pad(date.getDate());
+    const mo = pad(date.getMonth() + 1);
+    const yyyy = String(date.getFullYear());
+    return {
+      valid: true,
+      time: `${hh}:${mm}:${ss}`,
+      date: `${dd}/${mo}/${yyyy}`,
+      dateIso: `${yyyy}-${mo}-${dd}`,
+      full: `${hh}:${mm}:${ss} ${dd}/${mo}/${yyyy}`,
+      verbose: `${hh} giờ ${mm} phút ${ss} giây · Ngày ${dd}/${mo}/${yyyy}`,
+      epochMs: date.getTime(),
+    };
+  }
+
+  function translateAuditFieldLabel(rawLabel) {
+    const trimmed = String(rawLabel || "").trim();
+    if (!trimmed) return "Thông tin";
+    const normalizedSpaces = trimmed.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const key = normalizedSpaces.toLocaleLowerCase("vi");
+    if (AUDIT_LEGACY_FIELD_TRANSLATIONS[key]) return AUDIT_LEGACY_FIELD_TRANSLATIONS[key];
+    const compactKey = key.replace(/\s+/g, "");
+    if (AUDIT_LEGACY_FIELD_TRANSLATIONS[compactKey]) return AUDIT_LEGACY_FIELD_TRANSLATIONS[compactKey];
+    // Translate common English tokens if an uncommon legacy camelCase key appears
+    if (/^[a-z0-9\s]+$/i.test(normalizedSpaces) && /[a-z]/i.test(normalizedSpaces)) {
+      const tokenMap = {
+        account: "tài khoản", id: "mã", created: "tạo", updated: "cập nhật", deleted: "xóa",
+        by: "bởi", at: "lúc", date: "ngày", time: "thời gian", day: "ngày", month: "tháng", year: "năm",
+        countermeasure: "biện pháp khắc phục", improvement: "cải tiến", response: "phản hồi",
+        issue: "vấn đề", safety: "an toàn", record: "hồ sơ", finding: "vấn đề 5S",
+        score: "điểm", level: "cấp độ", status: "trạng thái", confirm: "xác nhận",
+        photo: "ảnh", image: "ảnh", after: "sau xử lý", before: "trước xử lý",
+        location: "vị trí", problem: "vấn đề phát hiện", note: "nội dung",
+        owner: "người phụ trách", manager: "quản lý", assessor: "người đánh giá",
+        inspector: "người kiểm tra", inspection: "kiểm tra", name: "tên", code: "mã",
+        department: "phòng ban", head: "trưởng phòng", role: "vai trò", permission: "quyền",
+        permissions: "quyền", previous: "trước đó", target: "mục tiêu", count: "số lần",
+      };
+      const words = key.split(" ");
+      if (words.some((w) => tokenMap[w])) {
+        const translated = words.map((w) => tokenMap[w] || w).join(" ");
+        return translated.charAt(0).toLocaleUpperCase("vi") + translated.slice(1);
+      }
+    }
+    return trimmed;
+  }
+
+  function isTechnicalAuditSlug(value) {
+    return /^(?:finding|safety|score|account|sheet|history|server-audit|row|issue|area|manager|assessor|period)-[a-z0-9_-]{4,}$/i.test(String(value || "").trim());
+  }
+
+  function resolveAuditAccountDisplay(rawValue, lookup = null) {
+    const clean = String(rawValue || "").trim();
+    if (!clean) return "";
+    const idx = lookup || getAuditLookupIndex();
+    let matched = idx.accountsById.get(clean) || idx.accountsByUsername.get(clean.toLowerCase()) || null;
+    if (!matched && /^account-admin\b/i.test(clean)) {
+      matched = idx.adminAccount || null;
+    }
+    if (!matched) return "";
+    const name = String(matched.displayName || matched.name || matched.username || "").trim();
+    const uname = String(matched.username || "").trim();
+    if (name && uname && name.toLowerCase() !== uname.toLowerCase()) {
+      return `${name} (@${uname})`;
+    }
+    return name || (uname ? `@${uname}` : "");
+  }
+
+  function resolveAuditScoreSourceText(rawSource) {
+    const clean = String(rawSource || "").trim();
+    if (!clean || clean === "(trống)") return "";
+    const low = clean.toLocaleLowerCase("vi");
+    if (low.includes("tự đánh giá") || low === "self") return "Quản lý Zone tự đánh giá";
+    if (low.includes("ban at") || low === "at5s" || low === "ban-at-5s" || low === "committee5s") return "Ban AT - 5S chấm";
+    if (low.includes("trưởng phòng") || low === "departmenthead" || low === "depthead" || low === "department-head") return "Trưởng phòng chấm";
+    if (low.includes("assessor") || low.includes("người đánh giá")) return "Người đánh giá (Assessor) chấm";
+    const normalized = normalizeScoreSource(clean);
+    return SCORE_SOURCE_OPTIONS.find((opt) => opt.value === normalized)?.label || clean;
+  }
+
+  function resolveAuditFiveSItemSummary(rawItemId, rawCriterionId, fallbackTarget = "") {
+    let itemIdCandidate = String(rawItemId || "").trim();
+    let critCandidate = String(rawCriterionId || "").trim();
+    if ((!itemIdCandidate || itemIdCandidate === "(trống)") && fallbackTarget) {
+      const bracketMatch = /\[([A-Ea-e]\d)\]\s*(?:-\s*(.+))?/.exec(fallbackTarget)
+        || /\(([A-Ea-e]\d)\)\s*(?:-\s*(.+))?/.exec(fallbackTarget)
+        || /(?:·|\s)([A-Ea-e][1-5])\s+([^·]+?)(?:,\s*([^·]+))?(?:$|·)/.exec(fallbackTarget);
+      if (bracketMatch) {
+        itemIdCandidate = bracketMatch[1] || "";
+        if (!critCandidate) critCandidate = bracketMatch[3] || bracketMatch[2] || "";
+      }
+    }
+    const cleanKey = itemIdCandidate.toLowerCase().replace(/^item-/, "").replace(/[()[\]]/g, "").split(/[\s-]+/)[0];
+    const matchedItem = DEFAULT_ITEMS.find((it) => it.id === cleanKey || it.code.replace(/[()]/g, "").toLowerCase() === cleanKey) || null;
+    const itemCode = matchedItem ? matchedItem.code.replace(/[()]/g, "") : (cleanKey ? cleanKey.toUpperCase() : "");
+    const itemName = matchedItem?.name || "";
+    const critKey = critCandidate.toLocaleLowerCase("vi").replace(/\s+/g, " ").trim();
+    const matchedCriterion = matchedItem?.criteria?.find((c) => c.id === critKey || c.label.toLocaleLowerCase("vi") === critKey);
+    const criterionLabel = matchedCriterion?.label
+      || AUDIT_CRITERIA_MAP[critKey]
+      || (critCandidate && critCandidate !== "(trống)" ? critCandidate : "");
+    let itemSummary = "";
+    if (itemCode && itemName) {
+      itemSummary = criterionLabel && criterionLabel !== "Điểm"
+        ? `${itemCode} ${itemName}, ${criterionLabel}`
+        : `${itemCode} ${itemName}`;
+    } else {
+      itemSummary = [itemCode, itemName, criterionLabel].filter(Boolean).join(", ");
+    }
+    return { itemId: cleanKey, itemCode, itemName, criterionLabel, itemSummary };
+  }
+
+  function resolveAuditZoneColumnMeta(rawZoneText, periodId = "", scope = "", lookup = null) {
+    const raw = String(rawZoneText || "").trim();
+    if (!raw || raw === "-" || raw === "—") return { zoneLabel: "", zoneCode: "", managerName: "", departmentHead: "" };
+    const extracted = raw.match(/Zone\s+([^·,()]+)/i)?.[1]?.trim() || raw.replace(/^zone\s*/i, "").split("·")[0].trim();
+    if (!extracted || isTechnicalAuditSlug(extracted)) return { zoneLabel: "", zoneCode: "", managerName: "", departmentHead: "" };
+    const zoneCode = extracted;
+    const zoneLabel = /^zone\s+/i.test(raw) && !raw.includes("·") ? raw : `Zone ${zoneCode}`;
+    const idx = lookup || getAuditLookupIndex();
+    const cacheKey = `${periodId || ""}|${scope || ""}|${zoneCode}`;
+    if (idx.zoneMetaCache.has(cacheKey)) {
+      return idx.zoneMetaCache.get(cacheKey);
+    }
+
+    const isSafety = scope === SAFETY_PERIOD_TYPE;
+    const periodKey = `${periodId || ""}|${isSafety ? "s" : "5"}`;
+    let areaByCode = idx.areasByPeriodScope.get(periodKey);
+    if (!areaByCode) {
+      areaByCode = new Map();
+      const fallbackAreas = isSafety ? (state?.areas || []) : (state?.safetyAreas || []);
+      const globalAreas = isSafety ? (state?.safetyAreas || []) : (state?.areas || []);
+      const periodAreas = periodId ? getAreasForPeriod(periodId) : [];
+      for (const list of [fallbackAreas, globalAreas, periodAreas]) {
+        for (let i = 0; i < list.length; i += 1) {
+          const a = list[i];
+          if (a?.code) areaByCode.set(String(a.code).trim(), a);
+        }
+      }
+      idx.areasByPeriodScope.set(periodKey, areaByCode);
+    }
+    const area = areaByCode.get(zoneCode) || null;
+    let managerName = String(area?.scorerName || "").trim();
+    if (!managerName && area?.scorerId) {
+      const manager = (periodId ? getManagerForPeriod(periodId, area.scorerId) : null)
+        || idx.managersById.get(String(area.scorerId));
+      managerName = String(manager?.name || "").trim();
+    }
+    const departmentHead = String(area?.departmentHead || "").trim();
+    const meta = { zoneLabel, zoneCode, managerName, departmentHead };
+    idx.zoneMetaCache.set(cacheKey, meta);
+    return meta;
+  }
+
+  function formatAuditScoreText(rawValue, isAfterDelete = false) {
+    const text = String(rawValue ?? "").trim();
+    if (!text || text === "(trống)" || text === "Chưa chấm") {
+      return isAfterDelete ? "Đã xóa điểm" : "Chưa chấm";
+    }
+    if (text === "Đã xóa" || text === "Đã xóa điểm") return "Đã xóa điểm";
+    if (/gạch chéo|crossed/i.test(text)) return "Gạch chéo (Không áp dụng)";
+    if (/^\d+(?:\.\d+)?$/.test(text)) return `${text} điểm`;
+    return text;
+  }
+
+  function normalizeAuditDisplayValue(rawValue, label = "", lookup = null) {
+    const text = String(rawValue ?? "").trim();
+    if (!text || text === "(trống)") return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      const [y, m, d] = text.split("-");
+      return `${d}/${m}/${y}`;
+    }
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(text)) {
+      const tp = formatAuditDateTimeParts(text);
+      if (tp.valid) return `${tp.time} · ${tp.date}`;
+    }
+    const lowLabel = String(label || "").toLocaleLowerCase("vi");
+    const lowVal = text.toLocaleLowerCase("vi");
+    if (/^account-[a-z0-9_-]+$/i.test(text) || lowLabel.includes("tài khoản tạo") || lowLabel.includes("tài khoản cập nhật") || lowLabel.includes("tài khoản phản hồi")) {
+      const resolvedAccount = resolveAuditAccountDisplay(text, lookup);
+      if (resolvedAccount) return resolvedAccount;
+    }
+    if (lowLabel.includes("loại phiếu")) return resolveAuditScoreSourceText(text);
+    if (lowLabel.includes("hạng mục 5s")) {
+      const meta = resolveAuditFiveSItemSummary(text, "");
+      if (meta.itemCode && meta.itemName) return `${meta.itemCode} - ${meta.itemName}`;
+    }
+    if (lowLabel.includes("tiêu chí chấm")) {
+      return AUDIT_CRITERIA_MAP[lowVal] || text;
+    }
+    if (lowLabel.includes("tình trạng") || lowLabel === "trạng thái") {
+      const statusMap = { open: "Chưa xử lý", in_progress: "Đang xử lý", closed: "Đã xử lý", overdue: "Quá hạn", crossed: "Gạch chéo (Không áp dụng)" };
+      if (statusMap[lowVal]) return statusMap[lowVal];
+    }
+    if (lowLabel.includes("cấp độ") || lowLabel.includes("cấp bậc")) {
+      if (["a", "b", "c"].includes(lowVal)) return `Cấp độ ${lowVal.toUpperCase()}`;
+    }
+    if (lowLabel.includes("stop 6")) {
+      const stopMap = { "1": "1-Kẹp,kẹt", "2": "2-Vật nặng", "3": "3-Xe cộ", "4": "4-Rơi,ngã", "5": "5-Điện giật", "6": "6-Cháy nổ", "7": "7-Loại khác" };
+      if (stopMap[text]) return stopMap[text];
+    }
+    if (lowLabel.includes("nguồn phát hiện")) {
+      const chMap = { worker: "Công nhân", "department-head": "Trưởng bộ phận", assessor: "Người đánh giá (Assessor)", at5s: "Ban AT - 5S" };
+      if (chMap[lowVal]) return chMap[lowVal];
+    }
+    if (lowLabel === "tiến độ" && /^\d+(?:\.\d+)?$/.test(text)) {
+      return `${text}%`;
+    }
+    return text;
+  }
+
+  function resolveAuditEntryActor(entry, lookup = null) {
+    const idx = lookup || getAuditLookupIndex();
+    if (entry && typeof entry === "object" && idx.actorCache.has(entry)) {
+      return idx.actorCache.get(entry);
+    }
+    const matchedAccount = entry?.username
+      ? idx.accountsByUsername.get(String(entry.username).toLowerCase())
+      : entry?.accountId
+        ? idx.accountsById.get(String(entry.accountId))
+        : null;
+    const actorName = String(
+      entry?.userName
+      || matchedAccount?.displayName
+      || matchedAccount?.name
+      || entry?.username
+      || "Không rõ",
+    ).trim();
+    const resolvedCode = String(
+      entry?.employeeCode
+      || matchedAccount?.employeeCode
+      || idx.employeeCodeByName.get(actorName.toLocaleLowerCase("vi"))
+      || "",
+    ).trim();
+    const username = String(entry?.username || matchedAccount?.username || "").trim();
+    const accountLabel = username && actorName.toLowerCase() !== username.toLowerCase()
+      ? `${actorName} (@${username})`
+      : (username ? `@${username}` : actorName);
+    const result = { actorName, employeeCode: resolvedCode, username, accountLabel };
+    if (entry && typeof entry === "object") idx.actorCache.set(entry, result);
+    return result;
+  }
+
+  function auditActionBadgeText(action, scope) {
+    if (scope === "fiveSScoring") {
+      if (action === "Thêm") return "Chấm điểm";
+      if (action === "Xóa") return "Xóa điểm";
+      return "Sửa điểm";
+    }
+    if (scope === "fiveSFindings") {
+      if (action === "Thêm") return "Thêm vấn đề";
+      if (action === "Xóa") return "Xóa vấn đề";
+      return "Sửa vấn đề";
+    }
+    if (scope === SAFETY_PERIOD_TYPE) {
+      if (action === "Thêm") return "Thêm báo cáo";
+      if (action === "Xóa") return "Xóa báo cáo";
+      return "Sửa đánh giá";
+    }
+    if (scope === "accounts") {
+      if (action === "Thêm") return "Thêm tài khoản";
+      if (action === "Xóa") return "Xóa tài khoản";
+      return "Sửa tài khoản";
+    }
+    if (action === "Thêm") return "Thêm mới";
+    if (action === "Xóa") return "Xóa";
+    return "Chỉnh sửa";
+  }
+
+  function buildScoreAuditOperationsForEntry(entry, rawChanges, lookup = null) {
+    const idx = lookup || getAuditLookupIndex();
+    const actor = resolveAuditEntryActor(entry, idx);
+    const buckets = new Map();
+    rawChanges.forEach((change, i) => {
+      const ts = change.timestamp || entry.sessionLastChangedAt || entry.timestamp || "";
+      const secKey = ts ? ts.slice(0, 19) : `entry-${entry.id || 0}`;
+      const slugMatch = /(score-[a-z0-9_-]+)/i.exec(String(change.recordId || change.target || ""));
+      const scoreSlug = slugMatch ? slugMatch[1] : "";
+      const bucketKey = change.operationId
+        ? `${change.operationId}::${change.recordId || scoreSlug || change.target || i}`
+        : scoreSlug
+          ? `${secKey}::${scoreSlug}`
+          : `${secKey}::${change.target || change.itemSummary || i}`;
+      if (!buckets.has(bucketKey)) {
+        buckets.set(bucketKey, { key: bucketKey, scoreSlug, changes: [] });
+      }
+      buckets.get(bucketKey).changes.push(change);
     });
+
+    const operations = [];
+    let bucketIndex = 0;
+    for (const bucket of buckets.values()) {
+      bucketIndex += 1;
+      const items = bucket.changes;
+      const first = items[0];
+      const latestTs = items.map((c) => c.timestamp).filter(Boolean).sort().at(-1) || entry.sessionLastChangedAt || entry.timestamp || "";
+      const timeParts = formatAuditDateTimeParts(latestTs);
+      const periodId = items.map((c) => c.periodId).find(Boolean) || entry.periodId || "";
+      const periodText = (periodId && idx.periodLabelById.get(String(periodId)))
+        || (periodId ? periodLabel(getPeriod(periodId)) : "")
+        || entry.periodLabel
+        || "";
+
+      const findFieldVal = (labels) => {
+        const hit = items.find((c) => labels.includes(String(c.label || "").trim().toLocaleLowerCase("vi")));
+        return hit ? String(hit.after && hit.after !== "(trống)" ? hit.after : hit.before || "").trim() : "";
+      };
+
+      const liveScore = bucket.scoreSlug ? (idx.scoresById.get(bucket.scoreSlug) || null) : null;
+      const rawItemId = items.map((c) => c.itemId || c.itemCode).find(Boolean)
+        || findFieldVal(["item id", "hạng mục 5s"])
+        || liveScore?.itemId
+        || entry.itemId
+        || "";
+      const rawCritId = items.map((c) => c.criterionId || c.criterionLabel).find(Boolean)
+        || findFieldVal(["criterion id", "tiêu chí chấm"])
+        || liveScore?.criterionId
+        || entry.criterionId
+        || "";
+      const explicitSummary = items.map((c) => c.itemSummary).find(Boolean);
+      const itemMeta = explicitSummary
+        ? {
+            itemCode: items.map((c) => c.itemCode).find(Boolean) || resolveAuditFiveSItemSummary(rawItemId, rawCritId, first.target).itemCode,
+            itemName: items.map((c) => c.itemName).find(Boolean) || resolveAuditFiveSItemSummary(rawItemId, rawCritId, first.target).itemName,
+            criterionLabel: items.map((c) => c.criterionLabel).find(Boolean) || resolveAuditFiveSItemSummary(rawItemId, rawCritId, first.target).criterionLabel,
+            itemSummary: explicitSummary,
+          }
+        : resolveAuditFiveSItemSummary(rawItemId, rawCritId, first.target);
+
+      const rawZone = items.map((c) => c.zone).find(Boolean)
+        || findFieldVal(["zone"])
+        || String(first.target || "").match(/Zone\s+[^·,]+/i)?.[0]?.trim()
+        || (liveScore?.areaId ? `Zone ${getAreaForPeriod(periodId, liveScore.areaId)?.code || ""}` : "")
+        || (entry.areaCode ? `Zone ${entry.areaCode}` : "");
+      const zoneMeta = resolveAuditZoneColumnMeta(rawZone, periodId, "fiveSScoring", idx);
+      const zoneManager = items.map((c) => c.zoneManager).find(Boolean) || zoneMeta.managerName;
+      const departmentHead = items.map((c) => c.departmentHead).find(Boolean) || zoneMeta.departmentHead;
+
+      const rawSource = items.map((c) => c.scoreSourceLabel || c.scoreSource).find(Boolean)
+        || findFieldVal(["loại phiếu", "score source"])
+        || liveScore?.scoreSource
+        || entry.scoreSource
+        || "";
+      const scoreSourceLabel = resolveAuditScoreSourceText(rawSource);
+
+      const rawScoreDate = items.map((c) => c.scoreDate).find(Boolean)
+        || findFieldVal(["score date", "ngày chấm"])
+        || liveScore?.scoreDate
+        || entry.scoreDate
+        || "";
+      const scoreDateDisplay = rawScoreDate && rawScoreDate !== "(trống)" ? normalizeAuditDisplayValue(rawScoreDate, "Ngày chấm", idx) : "";
+
+      const details = [];
+      let primaryAction = "";
+
+      const scoreRow = items.find((c) => ["điểm", "điểm chấm", "score"].includes(String(c.label || "").trim().toLocaleLowerCase("vi")));
+      const statusRow = items.find((c) => ["trạng thái", "status"].includes(String(c.label || "").trim().toLocaleLowerCase("vi"))
+        && (/crossed|gạch chéo/i.test(String(c.before || "")) || /crossed|gạch chéo/i.test(String(c.after || ""))));
+
+      if (scoreRow || statusRow) {
+        const chosen = statusRow && (!scoreRow || (!scoreRow.before && !scoreRow.after)) ? statusRow : scoreRow;
+        const act = chosen.action || first.action || "Sửa";
+        const beforeFormatted = statusRow && /crossed|gạch chéo/i.test(String(statusRow.before || ""))
+          ? "Gạch chéo (Không áp dụng)"
+          : formatAuditScoreText(chosen.before, false);
+        const afterFormatted = statusRow && /crossed|gạch chéo/i.test(String(statusRow.after || ""))
+          ? "Gạch chéo (Không áp dụng)"
+          : formatAuditScoreText(chosen.after, act === "Xóa");
+        if (beforeFormatted !== afterFormatted) {
+          const resolvedAction = beforeFormatted === "Chưa chấm" && afterFormatted !== "Đã xóa điểm"
+            ? "Thêm"
+            : afterFormatted === "Đã xóa điểm"
+              ? "Xóa"
+              : act;
+          primaryAction = resolvedAction;
+          details.push({
+            action: resolvedAction,
+            label: "Điểm 5S",
+            before: beforeFormatted,
+            after: afterFormatted,
+            timeParts,
+          });
+        }
+      }
+
+      items.forEach((c) => {
+        const low = String(c.label || "").trim().toLocaleLowerCase("vi");
+        if (["ghi chú", "nội dung", "note"].includes(low)) {
+          const b = normalizeAuditDisplayValue(c.before, "Ghi chú", idx);
+          const a = normalizeAuditDisplayValue(c.after, "Ghi chú", idx);
+          if (!b && !a) return;
+          if (b === a) return;
+          details.push({
+            action: !b ? "Thêm" : !a || a === "Đã xóa" ? "Xóa" : "Sửa",
+            label: "Ghi chú",
+            before: b || "(trống)",
+            after: a || "Đã xóa",
+            timeParts,
+          });
+        } else if (["ảnh minh họa", "ảnh hiện trường", "photo data url"].includes(low)) {
+          const b = normalizeAuditDisplayValue(c.before, "Ảnh minh họa", idx);
+          const a = normalizeAuditDisplayValue(c.after, "Ảnh minh họa", idx);
+          if (b === a || ((!b || b === "Không có ảnh") && (!a || a === "Không có ảnh"))) return;
+          details.push({
+            action: c.action || "Sửa",
+            label: "Ảnh minh họa",
+            before: b || "Không có ảnh",
+            after: a || "Không có ảnh",
+            timeParts,
+          });
+        } else if (["ảnh sau xử lý", "after photo data url"].includes(low)) {
+          const b = normalizeAuditDisplayValue(c.before, "Ảnh sau xử lý", idx);
+          const a = normalizeAuditDisplayValue(c.after, "Ảnh sau xử lý", idx);
+          if (b === a || ((!b || b === "Không có ảnh") && (!a || a === "Không có ảnh"))) return;
+          details.push({
+            action: c.action || "Sửa",
+            label: "Ảnh sau xử lý",
+            before: b || "Không có ảnh",
+            after: a || "Không có ảnh",
+            timeParts,
+          });
+        } else if (low.includes("nội dung cải tiến")) {
+          const b = normalizeAuditDisplayValue(c.before, c.label, idx);
+          const a = normalizeAuditDisplayValue(c.after, c.label, idx);
+          if (!b && !a) return;
+          details.push({
+            action: !b ? "Thêm" : !a ? "Xóa" : "Sửa",
+            label: "Nội dung cải tiến",
+            before: b || "(trống)",
+            after: a || "Đã xóa",
+            timeParts,
+          });
+        }
+      });
+
+      if (!details.length && liveScore) {
+        const liveText = formatScoreRecord(liveScore);
+        if (liveText) {
+          primaryAction = first.action || "Thêm";
+          details.push({
+            action: primaryAction,
+            label: "Điểm 5S",
+            before: "Chưa chấm",
+            after: formatAuditScoreText(liveText, false),
+            timeParts,
+          });
+        }
+      }
+      if (!details.length && !Array.isArray(entry.changes) && !Array.isArray(entry.auditChanges)) {
+        primaryAction = first.action || "Sửa";
+        details.push({
+          action: primaryAction,
+          label: translateAuditFieldLabel(first.label || "Chấm điểm 5S"),
+          before: first.before || "(trống)",
+          after: first.after || "(trống)",
+          timeParts,
+        });
+      }
+      if (!details.length) continue;
+
+      const finalAction = primaryAction || details[0].action || "Sửa";
+      const itemText = itemMeta.itemSummary || "Hạng mục 5S";
+      const verbPrefix = finalAction === "Thêm" ? "Chấm điểm 5S" : finalAction === "Xóa" ? "Xóa điểm 5S" : "Sửa điểm 5S";
+      const headline = `${verbPrefix} · ${itemText}`;
+      const metaParts = [
+        zoneMeta.zoneLabel ? `Cột: ${zoneMeta.zoneLabel}` : "",
+        scoreSourceLabel ? `Phiếu: ${scoreSourceLabel}` : "",
+        scoreDateDisplay ? `Ngày chấm: ${scoreDateDisplay}` : "",
+        periodText && periodText !== "Chưa có kỳ đánh giá" ? `Kỳ: ${periodText}` : "",
+      ].filter(Boolean);
+      const zoneSubParts = [
+        zoneManager ? `QL: ${zoneManager}` : "",
+        departmentHead ? `T.Phòng: ${departmentHead}` : "",
+      ].filter(Boolean);
+
+      operations.push({
+        id: `${entry.id || "audit"}::score::${bucketIndex}`,
+        scope: "fiveSScoring",
+        timestamp: latestTs,
+        timeParts,
+        actorName: actor.actorName,
+        employeeCode: actor.employeeCode,
+        username: actor.username,
+        actionAccountText: `Tài khoản: ${actor.username ? `@${actor.username}` : actor.actorName}`,
+        action: finalAction,
+        actionBadge: auditActionBadgeText(finalAction, "fiveSScoring"),
+        zone: zoneMeta.zoneLabel || "",
+        zoneSub: zoneSubParts.join(" · "),
+        itemCode: itemMeta.itemCode || "",
+        itemSummary: itemText,
+        headline,
+        metaLine: metaParts.join(" · "),
+        periodText,
+        scoreSourceLabel,
+        details,
+        searchText: [
+          actor.actorName, actor.employeeCode, actor.username,
+          zoneMeta.zoneLabel, zoneManager, departmentHead,
+          itemMeta.itemCode, itemMeta.itemName, itemMeta.criterionLabel, itemText,
+          headline, metaParts.join(" "), timeParts.full,
+          ...details.flatMap((d) => [d.label, d.before, d.after]),
+        ].filter(Boolean).join(" ").toLocaleLowerCase("vi"),
+      });
+    }
+    return operations;
+  }
+
+  function buildGeneralAuditOperationsForEntry(entry, rawChanges, normalizedScope, lookup = null) {
+    const idx = lookup || getAuditLookupIndex();
+    const actor = resolveAuditEntryActor(entry, idx);
+    const cleanedChanges = [];
+
+    rawChanges.forEach((change) => {
+      const rawLabel = String(change.label || "").trim();
+      const lowLabel = rawLabel.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLocaleLowerCase("vi");
+      if (AUDIT_IGNORED_DISPLAY_LABELS.has(lowLabel)) return;
+      const label = translateAuditFieldLabel(rawLabel);
+      const beforeNorm = normalizeAuditDisplayValue(change.before, label, idx);
+      const afterNorm = normalizeAuditDisplayValue(change.after, label, idx);
+      const hasExplicitValues = change.before !== undefined || change.after !== undefined;
+      if (hasExplicitValues && !beforeNorm && !afterNorm && change.action !== "Xóa") return;
+      if (beforeNorm && afterNorm && beforeNorm === afterNorm) return;
+      if (normalizedScope === "fiveSFindings" && label === "Tiến độ" && change.action === "Thêm" && (afterNorm === "0%" || afterNorm === "0")) {
+        return;
+      }
+      cleanedChanges.push({
+        ...change,
+        lowRawLabel: lowLabel,
+        cleanLabel: label,
+        cleanBefore: beforeNorm,
+        cleanAfter: afterNorm,
+      });
+    });
+
+    if (!cleanedChanges.length) return [];
+
+    // Resolve human-readable subject per second+zone so technical slugs like finding-xxx merge into the real issue row
+    const realSubjectBySecZone = new Map();
+    cleanedChanges.forEach((change) => {
+      const tsSec = String(change.timestamp || entry.sessionLastChangedAt || entry.timestamp || "").slice(0, 19);
+      const parts = String(change.target || "").split("·").map((s) => s.trim()).filter(Boolean);
+      const zoneToken = change.zone || parts.find((p) => /^Zone\s+/i.test(p)) || "";
+      const nonZoneParts = parts.filter((p) => !/^Zone\s+/i.test(p) && !isTechnicalAuditSlug(p));
+      const realSubject = nonZoneParts.join(" · ") || (change.cleanLabel === "Vấn đề phát hiện" ? change.cleanAfter || change.cleanBefore : "");
+      if (realSubject && zoneToken) {
+        realSubjectBySecZone.set(`${tsSec}::${zoneToken.toLowerCase()}`, realSubject);
+      }
+    });
+
+    const buckets = new Map();
+    cleanedChanges.forEach((change, i) => {
+      const ts = change.timestamp || entry.sessionLastChangedAt || entry.timestamp || "";
+      const tsSec = ts ? ts.slice(0, 19) : `entry-${entry.id || 0}`;
+      const rawTargetParts = String(change.target || "").split("·").map((s) => s.trim()).filter(Boolean);
+      const zonePart = change.zone || rawTargetParts.find((p) => /^Zone\s+/i.test(p)) || (entry.areaCode ? `Zone ${entry.areaCode}` : "");
+      let subjectParts = rawTargetParts.filter((p) => !/^Zone\s+/i.test(p) && !isTechnicalAuditSlug(p));
+      if (!subjectParts.length && zonePart) {
+        const mergedSubject = realSubjectBySecZone.get(`${tsSec}::${zonePart.toLowerCase()}`);
+        if (mergedSubject) subjectParts = [mergedSubject];
+      }
+      const subjectText = subjectParts.join(" · ");
+      const groupIdentity = subjectText || zonePart || change.section || `item-${i}`;
+      const bucketKey = change.operationId
+        ? `${change.operationId}::${groupIdentity.toLocaleLowerCase("vi")}`
+        : `${tsSec}::${groupIdentity.toLocaleLowerCase("vi")}`;
+      if (!buckets.has(bucketKey)) {
+        buckets.set(bucketKey, { zonePart, subjectText, changes: [] });
+      }
+      const bucket = buckets.get(bucketKey);
+      if (!bucket.subjectText && subjectText) bucket.subjectText = subjectText;
+      if (!bucket.zonePart && zonePart) bucket.zonePart = zonePart;
+      bucket.changes.push(change);
+    });
+
+    const operations = [];
+    let opIndex = 0;
+    for (const bucket of buckets.values()) {
+      opIndex += 1;
+      const items = bucket.changes;
+      const latestTs = items.map((c) => c.timestamp).filter(Boolean).sort().at(-1) || entry.sessionLastChangedAt || entry.timestamp || "";
+      const timeParts = formatAuditDateTimeParts(latestTs);
+      const periodId = items.map((c) => c.periodId).find(Boolean) || entry.periodId || "";
+      const periodText = (periodId && idx.periodLabelById.get(String(periodId)))
+        || (periodId ? periodLabel(getPeriod(periodId)) : "")
+        || entry.periodLabel
+        || "";
+
+      const hasFullIssueDate = items.some((c) => c.cleanLabel === "Ngày phát hiện" && /\d{2}\/\d{2}\/\d{4}/.test(c.cleanAfter || c.cleanBefore || ""));
+
+      // Deduplicate identical field rows within the same operation and hide redundant issueDay/issueMonth when full issueDate exists
+      const dedupedDetails = [];
+      const seenDetailKeys = new Set();
+      items.forEach((c) => {
+        if (hasFullIssueDate && (c.lowRawLabel === "issue day" || c.lowRawLabel === "issue month")) {
+          return;
+        }
+        if (bucket.zonePart && c.cleanLabel === "Zone" && c.action === "Thêm" && items.length > 1) {
+          return;
+        }
+        const detailBefore = c.cleanBefore || "(trống)";
+        const detailAfter = c.cleanAfter || (c.action === "Xóa" ? "Đã xóa" : "(trống)");
+        const sig = `${c.action}|${c.cleanLabel.toLocaleLowerCase("vi")}|${detailBefore}|${detailAfter}`;
+        if (seenDetailKeys.has(sig)) return;
+        seenDetailKeys.add(sig);
+        dedupedDetails.push({
+          action: c.action || "Sửa",
+          label: c.cleanLabel,
+          before: detailBefore,
+          after: detailAfter,
+          timeParts: formatAuditDateTimeParts(c.timestamp || latestTs),
+        });
+      });
+
+      if (!dedupedDetails.length) continue;
+
+      const actions = [...new Set(dedupedDetails.map((d) => d.action))];
+      let opAction = actions.length === 1 ? actions[0] : "Sửa";
+      if (actions.includes("Thêm") && !actions.includes("Xóa") && dedupedDetails.some((d) => ["Vấn đề phát hiện", "Nội dung", "Mối nguy hiểm / nội dung phát hiện", "Tên", "Tên đăng nhập"].includes(d.label) && d.action === "Thêm")) {
+        opAction = "Thêm";
+      } else if (actions.every((a) => a === "Xóa")) {
+        opAction = "Xóa";
+      }
+
+      const zoneMeta = resolveAuditZoneColumnMeta(bucket.zonePart, periodId, normalizedScope, idx);
+      let displayZone = zoneMeta.zoneLabel || bucket.zonePart || "";
+      if (!displayZone && normalizedScope === "accounts") {
+        const assignedZoneRow = dedupedDetails.find((d) => d.label.toLocaleLowerCase("vi").includes("zone"));
+        if (assignedZoneRow) {
+          displayZone = assignedZoneRow.after !== "Đã xóa" && assignedZoneRow.after !== "(trống)"
+            ? assignedZoneRow.after
+            : assignedZoneRow.before !== "(trống)" ? assignedZoneRow.before : "";
+        }
+      }
+
+      const findDetailVal = (labelNames) => {
+        const found = dedupedDetails.find((d) => labelNames.includes(d.label.toLocaleLowerCase("vi")));
+        if (!found) return "";
+        return found.after && found.after !== "(trống)" && found.after !== "Đã xóa" ? found.after : found.before;
+      };
+
+      const derivedSubject = bucket.subjectText
+        || findDetailVal(["vấn đề phát hiện", "nội dung", "mối nguy hiểm / nội dung phát hiện", "tên", "tên hiển thị", "tên đăng nhập"])
+        || "";
+
+      const sectionTitle = items[0]?.section || auditLogScopeLabel(normalizedScope);
+      const actionVerb = normalizedScope === "fiveSFindings"
+        ? (opAction === "Thêm" ? "Thêm vấn đề 5S" : opAction === "Xóa" ? "Xóa vấn đề 5S" : "Cập nhật vấn đề 5S")
+        : normalizedScope === SAFETY_PERIOD_TYPE
+          ? (opAction === "Thêm" ? "Thêm đánh giá an toàn" : opAction === "Xóa" ? "Xóa đánh giá an toàn" : "Cập nhật đánh giá an toàn")
+          : normalizedScope === "accounts"
+            ? (opAction === "Thêm" ? "Cấp mới tài khoản và quyền" : opAction === "Xóa" ? "Thu hồi quyền / xóa tài khoản" : "Cập nhật tài khoản và quyền")
+            : `${opAction} ${sectionTitle.toLocaleLowerCase("vi")}`;
+
+      const headline = derivedSubject ? `${actionVerb} · ${derivedSubject}` : actionVerb;
+
+      const findingCategory = normalizedScope === "fiveSFindings" ? findDetailVal(["hạng mục 5s"]) : "";
+      const findingLocation = normalizedScope === "fiveSFindings" ? findDetailVal(["vị trí"]) : "";
+      const safetyLevel = normalizedScope === SAFETY_PERIOD_TYPE ? findDetailVal(["cấp độ rủi ro", "xác nhận cấp độ sau xử lý"]) : "";
+      const safetyStop6 = normalizedScope === SAFETY_PERIOD_TYPE ? findDetailVal(["phân loại stop 6", "xác nhận stop 6 sau xử lý"]) : "";
+
+      const metaParts = [
+        displayZone && !displayZone.includes(",") ? `Cột: ${displayZone}` : "",
+        findingCategory ? `Hạng mục: ${findingCategory}` : "",
+        findingLocation ? `Vị trí: ${findingLocation}` : "",
+        safetyLevel ? safetyLevel : "",
+        safetyStop6 ? `STOP 6: ${safetyStop6}` : "",
+        periodText && periodText !== "Chưa có kỳ đánh giá" ? `Kỳ: ${periodText}` : "",
+      ].filter(Boolean);
+
+      const zoneSubParts = [
+        zoneMeta.managerName ? `QL: ${zoneMeta.managerName}` : "",
+        zoneMeta.departmentHead ? `T.Phòng: ${zoneMeta.departmentHead}` : "",
+      ].filter(Boolean);
+
+      const targetAccountUsername = normalizedScope === "accounts" ? findDetailVal(["tên đăng nhập"]) : "";
+      const actionAccountText = normalizedScope === "accounts" && derivedSubject
+        ? `Tài khoản: ${derivedSubject}${targetAccountUsername && !derivedSubject.includes(targetAccountUsername) ? ` (@${targetAccountUsername})` : ""}`
+        : `Tài khoản: ${actor.username ? `@${actor.username}` : actor.actorName}`;
+
+      operations.push({
+        id: `${entry.id || "audit"}::op::${opIndex}`,
+        scope: normalizedScope,
+        timestamp: latestTs,
+        timeParts,
+        actorName: actor.actorName,
+        employeeCode: actor.employeeCode,
+        username: actor.username,
+        actionAccountText,
+        action: opAction,
+        actionBadge: auditActionBadgeText(opAction, normalizedScope),
+        zone: displayZone,
+        zoneSub: zoneSubParts.join(" · "),
+        itemCode: "",
+        itemSummary: derivedSubject || sectionTitle,
+        headline,
+        metaLine: metaParts.join(" · "),
+        periodText,
+        scoreSourceLabel: "",
+        details: dedupedDetails,
+        searchText: [
+          actor.actorName, actor.employeeCode, actor.username, actionAccountText,
+          displayZone, zoneMeta.managerName, zoneMeta.departmentHead,
+          headline, metaParts.join(" "), timeParts.full,
+          ...dedupedDetails.flatMap((d) => [d.label, d.before, d.after]),
+        ].filter(Boolean).join(" ").toLocaleLowerCase("vi"),
+      });
+    }
+    return operations;
+  }
+
+  function buildAuditOperations(entries, scope = activeHistoryScope) {
+    const normalizedScope = normalizeAuditLogScope(scope);
+    const lookup = typeof getAuditLookupIndex === "function" ? getAuditLookupIndex() : createAuditLookupIndex();
+    const allOps = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const rawChanges = getHistoryChangesForScope(entry, normalizedScope);
+      if (!rawChanges.length) continue;
+      if (normalizedScope === "fiveSScoring") {
+        allOps.push(...buildScoreAuditOperationsForEntry(entry, rawChanges, lookup));
+      } else {
+        allOps.push(...buildGeneralAuditOperationsForEntry(entry, rawChanges, normalizedScope, lookup));
+      }
+    }
+    return allOps.sort((left, right) => right.timeParts.epochMs - left.timeParts.epochMs);
+  }
+
+  function extractOperationZones(operation) {
+    if (!operation?.zone) return [];
+    return String(operation.zone)
+      .split(",")
+      .map((part) => part.match(/Zone\s+[^·,]+/i)?.[0]?.trim() || part.trim())
+      .filter((part) => /^Zone\s+/i.test(part));
+  }
+
+  function getCachedAuditScopeData(scope = activeHistoryScope) {
+    const normalizedScope = normalizeAuditLogScope(scope);
+    const lookup = getAuditLookupIndex();
+    const historyArr = Array.isArray(state?.history) ? state.history : [];
+    const lastEntry = historyArr.length ? historyArr[historyArr.length - 1] : null;
+    const cacheKey = `${normalizedScope}|${historyArr.length}|${lastEntry?.id || ""}|${lastEntry?.sessionLastChangedAt || lastEntry?.timestamp || ""}`;
+    const cached = auditScopeOperationsCache.get(normalizedScope);
+    if (cached && cached.cacheKey === cacheKey && cached.historyRef === historyArr) {
+      return cached;
+    }
+
+    const activeEntries = [];
+    for (let i = 0; i < historyArr.length; i += 1) {
+      const entry = historyArr[i];
+      if (!isHistoryEntryExpired(entry)) activeEntries.push(entry);
+    }
+    const operations = buildAuditOperations(activeEntries, normalizedScope);
+    const operationsById = new Map();
+    const zonesSet = new Set();
+    for (let i = 0; i < operations.length; i += 1) {
+      const op = operations[i];
+      operationsById.set(op.id, op);
+      extractOperationZones(op).forEach((z) => zonesSet.add(z));
+    }
+    const sortedZones = [...zonesSet].sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
+    const data = { cacheKey, historyRef: historyArr, lookup, operations, operationsById, sortedZones };
+    auditScopeOperationsCache.set(normalizedScope, data);
+    return data;
+  }
+
+  function filterAuditOperations(operations) {
+    const search = String(auditLogFilters.search || "").trim().toLocaleLowerCase("vi");
+    return operations.filter((op) => {
+      if (auditLogFilters.from && (!op.timeParts.dateIso || op.timeParts.dateIso < auditLogFilters.from)) return false;
+      if (auditLogFilters.to && (!op.timeParts.dateIso || op.timeParts.dateIso > auditLogFilters.to)) return false;
+      if (auditLogFilters.action && op.action !== auditLogFilters.action) return false;
+      if (auditLogFilters.zone) {
+        const zones = extractOperationZones(op);
+        if (!zones.includes(auditLogFilters.zone)) return false;
+      }
+      if (search && !op.searchText.includes(search)) return false;
+      return true;
+    });
+  }
+
+  function renderAuditDateFilterInput(fieldName, labelText, isoValue) {
+    const displayValue = isoValue ? formatDateDisplay(isoValue) : "";
+    return '<label><span>' + escapeHtml(labelText) + '</span>' +
+      '<div class="audit-date-editor">' +
+        '<input type="text" data-audit-date-display="' + escapeHtml(fieldName) + '" value="' + escapeHtml(displayValue) + '" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="' + escapeHtml(labelText) + ' theo định dạng dd/mm/yyyy">' +
+        '<input type="date" class="audit-date-calendar" data-audit-date-calendar="' + escapeHtml(fieldName) + '" value="' + escapeHtml(isoValue || "") + '" aria-label="Chọn ' + escapeHtml(labelText.toLowerCase()) + ' trên lịch">' +
+        '<span class="audit-date-calendar-icon" aria-hidden="true">' + AUDIT_CALENDAR_ICON_SVG + '</span>' +
+      '</div>' +
+    '</label>';
+  }
+
+  function renderAuditFilterToolbar(sortedZones) {
+    const hasActiveFilter = Boolean(auditLogFilters.search || auditLogFilters.from || auditLogFilters.to || auditLogFilters.action || auditLogFilters.zone);
     const options = (items, selected, placeholder) => '<option value="">' + escapeHtml(placeholder) + '</option>' + items.map(([value, label]) => '<option value="' + escapeHtml(value) + '"' + (selected === value ? ' selected' : '') + '>' + escapeHtml(label) + '</option>').join("");
+    const searchPlaceholder = activeHistoryScope === "fiveSScoring"
+      ? "Tìm người sửa, mã NV, Zone, hạng mục (vd: A1 Đường đi bộ, Lau dọn)..."
+      : "Tìm người sửa, mã NV, tài khoản, nội dung, Zone...";
     return '<div class="audit-filter-toolbar">' +
       '<label><span>Mục</span><select data-audit-filter="scope">' +
         AUDIT_LOG_SCOPE_OPTIONS.map((option) => '<option value="' + escapeHtml(option.value) + '"' + (activeHistoryScope === option.value ? ' selected' : '') + '>' + escapeHtml(option.label) + '</option>').join("") +
       '</select></label>' +
-      '<label class="audit-filter-search"><span>Tìm kiếm</span><input type="search" data-audit-filter="search" value="' + escapeHtml(auditLogFilters.search) + '" placeholder="Tên, mã NV, nội dung, Zone..."></label>' +
-      '<label><span>Từ ngày</span><input type="date" data-audit-filter="from" value="' + escapeHtml(auditLogFilters.from) + '"></label>' +
-      '<label><span>Đến ngày</span><input type="date" data-audit-filter="to" value="' + escapeHtml(auditLogFilters.to) + '"></label>' +
-      '<label><span>Thao tác</span><select data-audit-filter="action">' + options([["Thêm", "Thêm"], ["Sửa", "Sửa"], ["Xóa", "Xóa"]], auditLogFilters.action, "Tất cả thao tác") + '</select></label>' +
-      '<label><span>Zone</span><select data-audit-filter="zone">' + options([...zones].sort((a, b) => a.localeCompare(b, "vi", { numeric: true })).map((zone) => [zone, zone]), auditLogFilters.zone, "Tất cả Zone") + '</select></label>' +
-      '<button type="button" class="primary-button" data-action="export-audit-log"' + (canExport ? '' : ' disabled') + '>Xuất Excel</button>' +
+      '<label class="audit-filter-search"><span>Tìm kiếm</span><input type="search" data-audit-filter="search" value="' + escapeHtml(auditLogFilters.search) + '" placeholder="' + escapeHtml(searchPlaceholder) + '"></label>' +
+      renderAuditDateFilterInput("from", "Từ ngày", auditLogFilters.from) +
+      renderAuditDateFilterInput("to", "Đến ngày", auditLogFilters.to) +
+      '<label><span>Thao tác</span><select data-audit-filter="action">' + options([["Thêm", "Thêm mới / Chấm mới"], ["Sửa", "Chỉnh sửa / Cập nhật"], ["Xóa", "Xóa"]], auditLogFilters.action, "Tất cả thao tác") + '</select></label>' +
+      '<label><span>Cột / Zone</span><select data-audit-filter="zone">' + options(sortedZones.map((zone) => [zone, zone]), auditLogFilters.zone, "Tất cả Zone") + '</select></label>' +
+      '<div class="audit-filter-actions" data-audit-clear-slot>' +
+        (hasActiveFilter ? '<button type="button" class="tiny-button audit-clear-filter-btn" data-action="clear-audit-filters" title="Xóa bộ lọc">Xóa lọc</button>' : '') +
+      '</div>' +
     '</div>';
   }
 
-  function renderAuditEntryDetails(entry, scope) {
-    return filteredAuditChanges(entry, scope).map((change) => {
-      const actionClass = change.action === "Thêm" ? "is-added" : change.action === "Xóa" ? "is-deleted" : "is-edited";
-      const appliedPeriod = change.periodId ? getPeriod(change.periodId) : null;
-      const target = [appliedPeriod ? periodLabel(appliedPeriod) : "", change.target || "-"].filter(Boolean).join(" · ");
-      return '<div class="audit-diff-row"><span class="history-action-badge ' + actionClass + '">' + escapeHtml(change.action) + '</span>' +
-        '<strong>' + escapeHtml(change.section || "Dữ liệu") + ' · ' + escapeHtml(change.label || "Thay đổi") + '</strong>' +
-        '<span>' + escapeHtml(target) + '</span>' +
-        '<div><span><b>Trước:</b> ' + escapeHtml(change.before || "(trống)") + '</span><span><b>Sau:</b> ' + escapeHtml(change.after || "(trống)") + '</span></div></div>';
+  function renderAuditOperationDetails(operation) {
+    return operation.details.map((detail) => {
+      const actionClass = detail.action === "Thêm" ? "is-added" : detail.action === "Xóa" ? "is-deleted" : "is-edited";
+      const tp = detail.timeParts || operation.timeParts;
+      return '<div class="audit-diff-row">' +
+        '<span class="history-action-badge ' + actionClass + '">' + escapeHtml(detail.action) + '</span>' +
+        '<strong>' + escapeHtml(detail.label || "Thông tin") + '</strong>' +
+        '<span class="audit-diff-time" title="' + escapeHtml(tp.verbose) + '">🕒 ' + escapeHtml(tp.time) + ' · ' + escapeHtml(tp.date) + '</span>' +
+        '<div class="audit-diff-values">' +
+          '<span class="audit-diff-before"><b>Trước:</b> ' + escapeHtml(detail.before || "(trống)") + '</span>' +
+          '<span class="audit-diff-after"><b>Sau:</b> ' + escapeHtml(detail.after || "(trống)") + '</span>' +
+        '</div>' +
+      '</div>';
     }).join("");
-  }
-
-  function buildAuditLogWorksheet(entries, scope, sheetName) {
-    const rows = [["Thời gian", "Người thực hiện", "Mã nhân viên", "Thao tác", "Đối tượng", "Zone", "Trường", "Giá trị trước", "Giá trị sau"]];
-    entries.forEach((entry) => filteredAuditChanges(entry, scope).forEach((change) => rows.push([
-      formatDateTimeDisplay(change.timestamp || entry.sessionLastChangedAt || entry.timestamp),
-      entry.userName || entry.username || "Không rõ", entry.employeeCode || "", change.action || "", change.target || "",
-      String(change.target || "").match(/Zone\s+[^·,]+/i)?.[0]?.trim() || "", `${change.section || "Dữ liệu"} · ${change.label || "Thay đổi"}`, change.before || "", change.after || "",
-    ])));
-    if (rows.length === 1) rows.push(["Không có dữ liệu phù hợp với bộ lọc hiện tại."]);
-    const model = { rows: new Map(), rowHeights: new Map(), merges: [], maxColumn: 9, maxRow: rows.length, lastTableColumn: 9,
-      columnsXml: '<col min="1" max="1" width="20" customWidth="1"/><col min="2" max="2" width="24" customWidth="1"/><col min="3" max="3" width="16" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/><col min="5" max="6" width="24" customWidth="1"/><col min="7" max="7" width="30" customWidth="1"/><col min="8" max="9" width="36" customWidth="1"/>' };
-    rows.forEach((row, rowIndex) => row.forEach((value, columnIndex) => addModelCell(model, rowIndex + 1, columnIndex + 1, value, rowIndex === 0 ? 10 : 31)));
-    fillRangeBorders(model, 1, 1, rows.length, 9);
-    let xml = buildWorksheetXml(model)
-      .replace('<sheetView workbookViewId="0"/>', '<sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>');
-    return { name: sheetName, xml, images: [] };
-  }
-
-  function exportAuditLogExcel() {
-    const allEntries = getHistoryEntries();
-    const sheets = AUDIT_LOG_SCOPE_OPTIONS.map((option) => buildAuditLogWorksheet(
-      filterAuditEntries(allEntries, option.value), option.value, option.sheet,
-    ));
-    const bytes = buildWorkbookFromSheets(sheets);
-    downloadFile(`audit-log-${new Date().toISOString().slice(0, 10)}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   }
 
   function setAuditLogPage(page) {
@@ -21440,6 +23479,182 @@
     '</div>';
   }
 
+  function renderAuditInlinePreview(operation) {
+    const previewItems = operation.details.slice(0, 2).map((detail) => {
+      if (operation.scope === "fiveSScoring" || (detail.before !== "(trống)" && detail.after !== "Đã xóa" && detail.after !== "(trống)")) {
+        return '<div class="audit-inline-change">' +
+          '<span class="audit-inline-label">' + escapeHtml(detail.label) + ':</span>' +
+          '<span class="audit-pill-before">Trước: ' + escapeHtml(detail.before) + '</span>' +
+          '<span class="audit-inline-arrow" aria-hidden="true">→</span>' +
+          '<span class="audit-pill-after">Sau: ' + escapeHtml(detail.after) + '</span>' +
+        '</div>';
+      }
+      if (detail.action === "Thêm") {
+        return '<div class="audit-inline-change">' +
+          '<span class="audit-inline-label">' + escapeHtml(detail.label) + ':</span>' +
+          '<span class="audit-pill-after">' + escapeHtml(detail.after) + '</span>' +
+        '</div>';
+      }
+      if (detail.action === "Xóa") {
+        return '<div class="audit-inline-change">' +
+          '<span class="audit-inline-label">' + escapeHtml(detail.label) + ':</span>' +
+          '<span class="audit-pill-before">Trước: ' + escapeHtml(detail.before) + '</span>' +
+          '<span class="audit-inline-arrow" aria-hidden="true">→</span>' +
+          '<span class="audit-pill-deleted">' + escapeHtml(detail.after) + '</span>' +
+        '</div>';
+      }
+      return '<div class="audit-inline-change">' +
+        '<span class="audit-inline-label">' + escapeHtml(detail.label) + ':</span>' +
+        '<span class="audit-pill-before">Trước: ' + escapeHtml(detail.before) + '</span>' +
+        '<span class="audit-inline-arrow" aria-hidden="true">→</span>' +
+        '<span class="audit-pill-after">Sau: ' + escapeHtml(detail.after) + '</span>' +
+      '</div>';
+    }).join("");
+    return '<div class="audit-inline-preview-list">' + previewItems + '</div>';
+  }
+
+  function renderAuditOperationRowsHtml(pagedRows, totalAllOperations) {
+    if (!pagedRows.length) {
+      const emptyText = totalAllOperations
+        ? "Không có thao tác nào phù hợp với bộ lọc hiện tại."
+        : `Chưa có lịch sử thao tác ${auditLogScopeLabel(activeHistoryScope)} trong 12 tháng gần nhất.`;
+      return '<tr><td colspan="5" class="audit-log-empty-cell">' + escapeHtml(emptyText) + '</td></tr>';
+    }
+    return pagedRows.map((op) => {
+      const actionClass = op.action === "Thêm" ? "is-added" : op.action === "Xóa" ? "is-deleted" : "is-edited";
+      const expanded = expandedAuditEntryId === String(op.id || "");
+      const actorSub = [
+        op.employeeCode ? `Mã NV: ${op.employeeCode}` : "",
+        op.username ? `@${op.username}` : "",
+      ].filter(Boolean).join(" · ") || "Chưa gắn mã NV";
+      const expandHint = op.details.length > 2
+        ? '<span class="audit-expand-hint" data-audit-expand-hint="' + op.details.length + '">' + (expanded ? '▲ Thu gọn chi tiết' : `▼ Xem tất cả ${op.details.length} mục thay đổi`) + '</span>'
+        : '<span class="audit-expand-hint" data-audit-expand-hint="' + op.details.length + '"' + (expanded ? '' : ' hidden') + '>▲ Thu gọn</span>';
+      const zoneHtml = op.zone
+        ? '<strong class="audit-zone-chip">' + escapeHtml(op.zone) + '</strong>' + (op.zoneSub ? '<span class="audit-zone-sub">' + escapeHtml(op.zoneSub) + '</span>' : '')
+        : '<span class="audit-zone-empty">—</span>';
+
+      const row = '<tr class="audit-entry-summary' + (expanded ? ' is-expanded' : '') + '" data-action="toggle-audit-entry" data-id="' + escapeHtml(op.id || "") + '" aria-expanded="' + expanded + '">' +
+        '<td data-label="Thời gian">' +
+          '<div class="audit-time-block" title="' + escapeHtml(op.timeParts.verbose) + '">' +
+            '<strong class="audit-time-clock">' + escapeHtml(op.timeParts.time) + '</strong>' +
+            '<span class="audit-time-date">Ngày ' + escapeHtml(op.timeParts.date) + '</span>' +
+          '</div>' +
+        '</td>' +
+        '<td data-label="Người thực hiện">' +
+          '<strong>' + escapeHtml(op.actorName) + '</strong>' +
+          '<span>' + escapeHtml(actorSub) + '</span>' +
+        '</td>' +
+        '<td data-label="Thao tác">' +
+          '<span class="history-action-badge ' + actionClass + '">' + escapeHtml(op.actionBadge) + '</span>' +
+          (op.actionAccountText ? '<span class="audit-action-account">' + escapeHtml(op.actionAccountText) + '</span>' : '') +
+        '</td>' +
+        '<td data-label="Cột / Zone">' + zoneHtml + '</td>' +
+        '<td data-label="Hạng mục & Thao tác cụ thể">' +
+          '<div class="audit-op-main">' +
+            '<strong class="audit-op-headline">' + escapeHtml(op.headline) + '</strong>' +
+            (op.metaLine ? '<span class="audit-op-meta">' + escapeHtml(op.metaLine) + '</span>' : '') +
+            renderAuditInlinePreview(op) +
+            expandHint +
+          '</div>' +
+        '</td>' +
+      '</tr>';
+      if (!expanded) return row;
+      return row + '<tr class="audit-entry-details" data-audit-detail-for="' + escapeHtml(op.id || "") + '"><td colspan="5"><div class="audit-diff-list">' + renderAuditOperationDetails(op) + '</div></td></tr>';
+    }).join("");
+  }
+
+  function updateAuditLogResultsOnly() {
+    const container = document.getElementById("tab-audit-log");
+    const tbody = container?.querySelector("[data-audit-tbody]");
+    if (!container || !tbody) {
+      renderAuditLogTab();
+      return;
+    }
+    const scopeData = getCachedAuditScopeData(activeHistoryScope);
+    const allOperations = scopeData.operations;
+    const rows = filterAuditOperations(allOperations);
+    const totalRows = rows.length;
+    const totalPages = Math.max(1, Math.ceil(totalRows / AUDIT_LOG_PAGE_SIZE));
+    auditLogPagination.page = Math.min(Math.max(1, auditLogPagination.page), totalPages);
+    const startIndex = (auditLogPagination.page - 1) * AUDIT_LOG_PAGE_SIZE;
+    const endIndex = Math.min(startIndex + AUDIT_LOG_PAGE_SIZE, totalRows);
+    const pagedRows = rows.slice(startIndex, endIndex);
+
+    tbody.innerHTML = renderAuditOperationRowsHtml(pagedRows, allOperations.length);
+    const summaryEl = container.querySelector("[data-audit-summary]");
+    if (summaryEl) {
+      summaryEl.innerHTML = '<strong>' + totalRows + '</strong><span>thao tác phù hợp bộ lọc · ' + allOperations.length + ' thao tác trong 12 tháng gần nhất</span>';
+    }
+    const pagerHtml = renderAuditLogPager(auditLogPagination.page, totalPages, totalRows, startIndex, endIndex);
+    container.querySelectorAll("[data-audit-pager]").forEach((slot) => {
+      slot.innerHTML = pagerHtml;
+    });
+    const clearSlot = container.querySelector("[data-audit-clear-slot]");
+    if (clearSlot) {
+      const hasActiveFilter = Boolean(auditLogFilters.search || auditLogFilters.from || auditLogFilters.to || auditLogFilters.action || auditLogFilters.zone);
+      clearSlot.innerHTML = hasActiveFilter
+        ? '<button type="button" class="tiny-button audit-clear-filter-btn" data-action="clear-audit-filters" title="Xóa bộ lọc">Xóa lọc</button>'
+        : '';
+    }
+  }
+
+  function toggleAuditOperationRow(opId, sourceElement = null) {
+    const targetId = String(opId || "");
+    const container = document.getElementById("tab-audit-log");
+    const tbody = container?.querySelector("[data-audit-tbody]");
+    const clickedRow = sourceElement?.closest?.("tr.audit-entry-summary")
+      || (tbody ? [...tbody.querySelectorAll("tr.audit-entry-summary")].find((tr) => tr.dataset.id === targetId) : null);
+    if (!tbody || !clickedRow) {
+      expandedAuditEntryId = expandedAuditEntryId === targetId ? "" : targetId;
+      updateAuditLogResultsOnly();
+      return;
+    }
+
+    const willOpen = expandedAuditEntryId !== targetId;
+    // Collapse any currently expanded row in O(1) DOM operations
+    const existingDetailRows = tbody.querySelectorAll("tr.audit-entry-details");
+    existingDetailRows.forEach((tr) => tr.remove());
+    tbody.querySelectorAll("tr.audit-entry-summary.is-expanded").forEach((tr) => {
+      tr.classList.remove("is-expanded");
+      tr.setAttribute("aria-expanded", "false");
+      const hint = tr.querySelector("[data-audit-expand-hint]");
+      if (hint) {
+        const count = Number(hint.dataset.auditExpandHint || 0);
+        if (count > 2) {
+          hint.textContent = `▼ Xem tất cả ${count} mục thay đổi`;
+          hint.hidden = false;
+        } else {
+          hint.hidden = true;
+        }
+      }
+    });
+
+    if (!willOpen) {
+      expandedAuditEntryId = "";
+      return;
+    }
+
+    expandedAuditEntryId = targetId;
+    const scopeData = getCachedAuditScopeData(activeHistoryScope);
+    const op = scopeData.operationsById.get(targetId);
+    if (!op) return;
+
+    clickedRow.classList.add("is-expanded");
+    clickedRow.setAttribute("aria-expanded", "true");
+    const hint = clickedRow.querySelector("[data-audit-expand-hint]");
+    if (hint) {
+      const count = Number(hint.dataset.auditExpandHint || 0);
+      hint.textContent = count > 2 ? "▲ Thu gọn chi tiết" : "▲ Thu gọn";
+      hint.hidden = false;
+    }
+    const detailRow = document.createElement("tr");
+    detailRow.className = "audit-entry-details";
+    detailRow.dataset.auditDetailFor = targetId;
+    detailRow.innerHTML = '<td colspan="5"><div class="audit-diff-list">' + renderAuditOperationDetails(op) + '</div></td>';
+    clickedRow.insertAdjacentElement("afterend", detailRow);
+  }
+
   function renderAuditLogTab() {
     const container = document.getElementById("tab-audit-log");
     if (!container) return;
@@ -21453,56 +23668,34 @@
       : auditLogFilters.scope ? normalizeAuditLogScope(auditLogFilters.scope) : SAFETY_PERIOD_TYPE;
 
     activeHistoryScope = activeScope;
-    const allRows = getHistoryEntries(activeHistoryScope);
-    const rows = filterAuditEntries(allRows);
-    const exportableEntries = getHistoryEntries();
-    const hasExportRows = AUDIT_LOG_SCOPE_OPTIONS.some((option) => filterAuditEntries(exportableEntries, option.value).length > 0);
+    const scopeData = getCachedAuditScopeData(activeHistoryScope);
+    const allOperations = scopeData.operations;
+    const rows = filterAuditOperations(allOperations);
     const totalRows = rows.length;
     const totalPages = Math.max(1, Math.ceil(totalRows / AUDIT_LOG_PAGE_SIZE));
     auditLogPagination.page = Math.min(Math.max(1, auditLogPagination.page), totalPages);
     const startIndex = (auditLogPagination.page - 1) * AUDIT_LOG_PAGE_SIZE;
     const endIndex = Math.min(startIndex + AUDIT_LOG_PAGE_SIZE, totalRows);
     const pagedRows = rows.slice(startIndex, endIndex);
-    const tableRows = pagedRows.map((entry) => {
-      const changes = filteredAuditChanges(entry, activeHistoryScope);
-      const actions = [...new Set(changes.map((change) => change.action).filter(Boolean))];
-      const action = actions.length === 1 ? actions[0] : actions.length ? "Sửa" : "-";
-      const actionClass = action === "Thêm" ? "is-added" : action === "Xóa" ? "is-deleted" : "is-edited";
-      const actor = entry.userName || (entry.username && state.accounts?.find((a) => a.username === entry.username)?.displayName) || entry.username || "Không rõ";
-      const target = [...new Set(changes.map((change) => {
-        const period = change.periodId ? getPeriod(change.periodId) : null;
-        return [period ? periodLabel(period) : "", change.section || change.label].filter(Boolean).join(" · ");
-      }).filter(Boolean))].slice(0, 3).join(" · ") || formatHistoryChange(entry);
-      const zone = [...new Set(changes.map((change) => String(change.target || "").match(/Zone\s+[^·,]+/i)?.[0]?.trim()).filter(Boolean))].join(", ") || "—";
-      const expanded = expandedAuditEntryId === String(entry.id || "");
-      const rowTimestamp = changes.map((change) => change.timestamp).filter(Boolean).sort().at(-1) || entry.sessionLastChangedAt || entry.timestamp;
-      const row = '<tr class="audit-entry-summary' + (expanded ? ' is-expanded' : '') + '" data-action="toggle-audit-entry" data-id="' + escapeHtml(entry.id || "") + '" aria-expanded="' + expanded + '">' +
-        '<td data-label="Thời gian">' + escapeHtml(formatDateTimeDisplay(rowTimestamp)) + '</td>' +
-        '<td data-label="Người sửa"><strong>' + escapeHtml(actor) + '</strong><span>' + escapeHtml([entry.employeeCode ? `Mã NV: ${entry.employeeCode}` : "", entry.username ? `@${entry.username}` : ""].filter(Boolean).join(" · ") || "-") + '</span></td>' +
-        '<td data-label="Thao tác"><span class="history-action-badge ' + actionClass + '">' + escapeHtml(actions.join(" / ") || "Cập nhật") + '</span></td>' +
-        '<td data-label="Đối tượng"><strong>' + escapeHtml(target) + '</strong><span>' + escapeHtml(`${changes.length} trường thay đổi`) + '</span></td>' +
-        '<td data-label="Zone">' + escapeHtml(zone) + '</td>' +
-        '</tr>';
-      if (!expanded) return row;
-      return row + '<tr class="audit-entry-details"><td colspan="5"><div class="audit-diff-list">' + renderAuditEntryDetails(entry, activeHistoryScope) + '</div></td></tr>';
-    }).join("");
 
-    const emptyText = allRows.length
-      ? "Không có lịch sử phù hợp bộ lọc."
-      : `Chưa có log chỉnh sửa ${auditLogScopeLabel(activeHistoryScope)} trong 12 tháng gần nhất.`;
-    const pagerTop = renderAuditLogPager(auditLogPagination.page, totalPages, totalRows, startIndex, endIndex);
-    const pagerBottom = renderAuditLogPager(auditLogPagination.page, totalPages, totalRows, startIndex, endIndex);
-    container.innerHTML = '<div class="audit-log-page">' +
+    const tableRows = renderAuditOperationRowsHtml(pagedRows, allOperations.length);
+    const pagerHtml = renderAuditLogPager(auditLogPagination.page, totalPages, totalRows, startIndex, endIndex);
+    const fourthColTitle = activeHistoryScope === "fiveSScoring" ? "Cột (Zone)" : "Zone";
+    const fifthColTitle = activeHistoryScope === "fiveSScoring"
+      ? "Hạng mục 5S & Chi tiết điểm thay đổi"
+      : "Thao tác cụ thể & Nội dung thay đổi";
+
+    container.innerHTML = '<div class="audit-log-page" data-audit-scope="' + escapeHtml(activeHistoryScope) + '">' +
       '<div class="audit-log-card">' +
-        '<div class="audit-log-card-header"><div class="history-summary"><strong>' + totalRows + '</strong><span>phiên có thay đổi phù hợp bộ lọc · ' + allRows.length + ' phiên trong 12 tháng gần nhất</span></div>' +
-          pagerTop +
+        '<div class="audit-log-card-header"><div class="history-summary" data-audit-summary><strong>' + totalRows + '</strong><span>thao tác phù hợp bộ lọc · ' + allOperations.length + ' thao tác trong 12 tháng gần nhất</span></div>' +
+          '<div class="audit-log-pager-slot" data-audit-pager="top">' + pagerHtml + '</div>' +
         '</div>' +
-        renderAuditFilterToolbar(allRows, hasExportRows) +
+        renderAuditFilterToolbar(scopeData.sortedZones) +
         '<div class="history-table-wrap audit-log-table-wrap" data-drag-scroll><table class="history-table audit-log-table audit-log-compact-table">' +
-          '<thead><tr><th>Thời gian</th><th>Người sửa</th><th>Thao tác</th><th>Đối tượng</th><th>Zone</th></tr></thead>' +
-          '<tbody>' + (tableRows || '<tr><td colspan="5" class="audit-log-empty-cell">' + escapeHtml(emptyText) + '</td></tr>') + '</tbody>' +
+          '<thead><tr><th>Thời gian (Giờ / Ngày)</th><th>Người thực hiện</th><th>Thao tác</th><th>' + escapeHtml(fourthColTitle) + '</th><th>' + escapeHtml(fifthColTitle) + '</th></tr></thead>' +
+          '<tbody data-audit-tbody>' + tableRows + '</tbody>' +
         '</table></div>' +
-        '<div class="audit-log-card-footer">' + pagerBottom + '<p class="history-retention-note">Lịch sử được lưu tối đa 12 tháng. Mở một dòng để xem giá trị trước và sau.</p></div>' +
+        '<div class="audit-log-card-footer"><div class="audit-log-pager-slot" data-audit-pager="bottom">' + pagerHtml + '</div><p class="history-retention-note">Lịch sử lưu tối đa 12 tháng đến từng giây (Giờ:Phút:Giây · Ngày/Tháng/Năm). Bấm vào dòng để xem toàn bộ trường thay đổi.</p></div>' +
       '</div>' +
     '</div>';
   }
@@ -22276,7 +24469,13 @@
           </div>
           <div class="guide-viewer-tabs">
             ${guideApi.sections.map((s) => {
-              const icon = s.id === "safety" ? '<i class="fa-solid fa-shield-halved"></i>' : s.id === "5s" ? '<i class="fa-solid fa-clipboard-check"></i>' : '<i class="fa-solid fa-list-check"></i>';
+              const icon = s.id === "safety"
+                ? '<i class="fa-solid fa-shield-halved"></i>'
+                : s.id === "self-safety"
+                  ? '<i class="fa-solid fa-user-shield"></i>'
+                  : s.id === "5s"
+                    ? '<i class="fa-solid fa-clipboard-check"></i>'
+                    : '<i class="fa-solid fa-list-check"></i>';
               return `
                 <button type="button" class="guide-viewer-tab-btn ${s.id === activeSec ? "is-active" : ""}" data-guide-view-tab="${s.id}">
                   ${icon} <span>${escapeHtml(s.label)}</span>
@@ -23037,7 +25236,6 @@
       "toggle-history-row",
       "toggle-audit-entry",
       "clear-audit-filters",
-      "export-audit-log",
       "delete-period",
       "edit-five-s-period-date",
       "edit-scorer",
@@ -23077,15 +25275,18 @@
     }
     if (safetyActions.has(action)) {
       const safetyRecord = state.safetyRecords.find((item) => item.id === id);
+      const isSelfAdd = action === "add-safety-record" && activeSafetyReport === "self-assessment";
       const hasSafetyActionAccess = action === "add-safety-record"
-        ? canAddSafetyEvaluation(currentUser)
+        ? (isSelfAdd ? canAddSelfSafetyEvaluation(currentUser) : canAddSafetyEvaluation(currentUser))
         : action === "edit-safety-record"
           ? Boolean(safetyRecord && (canManageSafetyRecord(safetyRecord) || canManageSafetyCountermeasure(safetyRecord)))
           : Boolean(safetyRecord && canManageSafetyRecord(safetyRecord));
       if (!hasSafetyActionAccess) {
         showToast(action === "edit-safety-record"
           ? "Bạn chỉ có quyền thêm các đối sách liên quan đến Zone của mình."
-          : "Bạn không có quyền thao tác đánh giá an toàn.", true);
+          : isSelfAdd
+            ? "Chỉ người quản lý Zone mới có quyền thêm tự đánh giá an toàn."
+            : "Bạn không có quyền thao tác đánh giá an toàn.", true);
         return;
       }
     }
@@ -23098,7 +25299,10 @@
       "export-page-json": () => confirmExportPageJson(sourceElement),
       "export-summary-period": () => confirmExportExcel(id),
       "export-safety-period": () => confirmExportSafetyExcel(id, { areaId: "" }),
-      "send-safety-report-mail": () => sendSafetyReportMail(periodId || getActivePeriodId(SAFETY_PERIOD_TYPE), { areaId: sourceElement?.dataset.areaId || "" }).catch((error) => {
+      "send-safety-report-mail": () => sendSafetyReportMail(periodId || getActivePeriodId(SAFETY_PERIOD_TYPE), {
+        areaId: sourceElement?.dataset.areaId || "",
+        evaluationMode: sourceElement?.dataset.evaluationMode || getActiveSafetyEvaluationMode(),
+      }).catch((error) => {
         showToast("Không gửi được báo cáo. Vui lòng thử lại.", true);
       }),
       "copy-safety-report-summary": () => {
@@ -23111,7 +25315,8 @@
       "set-audit-log-page": () => {
         const page = Number(sourceElement?.dataset.page) || 1;
         setAuditLogPage(page);
-        renderActiveTab();
+        expandedAuditEntryId = "";
+        updateAuditLogResultsOnly();
         const wrap = document.querySelector("#tab-audit-log .audit-log-table-wrap, #tab-audit-log .history-table-wrap");
         if (wrap) wrap.scrollTop = 0;
       },
@@ -23133,17 +25338,29 @@
         }
       },
       "toggle-audit-entry": () => {
-        expandedAuditEntryId = expandedAuditEntryId === String(id || "") ? "" : String(id || "");
-        renderActiveTab();
+        toggleAuditOperationRow(id, sourceElement);
       },
       "clear-audit-filters": () => {
         Object.assign(auditLogFilters, { scope: activeHistoryScope || "", search: "", from: "", to: "", action: "", zone: "" });
         auditLogPagination.page = 1;
         expandedAuditEntryId = "";
         persistAuditLogFilters();
-        renderActiveTab();
+        const auditContainer = document.getElementById("tab-audit-log");
+        if (auditContainer) {
+          const searchEl = auditContainer.querySelector("[data-audit-filter='search']");
+          if (searchEl) searchEl.value = "";
+          const actionEl = auditContainer.querySelector("[data-audit-filter='action']");
+          if (actionEl) actionEl.value = "";
+          const zoneEl = auditContainer.querySelector("[data-audit-filter='zone']");
+          if (zoneEl) zoneEl.value = "";
+          auditContainer.querySelectorAll("[data-audit-date-display], [data-audit-date-calendar]").forEach((el) => {
+            el.value = "";
+          });
+          updateAuditLogResultsOnly();
+        } else {
+          renderAuditLogTab();
+        }
       },
-      "export-audit-log": () => exportAuditLogExcel(),
       "set-safety-department-filter": () => {
         if (elements.safetyDepartmentFilter) {
           elements.safetyDepartmentFilter.value = id || "";
@@ -23175,7 +25392,9 @@
       "show-problem-zone-emails": () => showProblemZoneEmails(),
       "setup-user-guide": () => openUserGuideSetupModal(),
       "view-user-guide": () => {
-        const guideSec = activeTab === "safety" ? "safety" : (activeTab === "five-s-findings" ? "findings" : "5s");
+        const guideSec = activeTab === "safety"
+          ? (activeSafetyReport === "self-assessment" ? "self-safety" : "safety")
+          : (activeTab === "five-s-findings" ? "findings" : "5s");
         openUserGuideViewerModal(guideSec);
       },
       "edit-five-s-chart-target": () => editFiveSChartTarget(id),
@@ -23393,6 +25612,26 @@
     elements.period5SForm?.addEventListener("submit", (event) => handlePeriodSubmit(event, FIVE_S_PERIOD_TYPE));
     elements.catalogPersonForm?.addEventListener("submit", handleCatalogPersonSubmit);
     elements.catalogPersonRoles?.addEventListener("change", renderCatalogPersonZoneList);
+    elements.catalogEmployeeRoleFilters?.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-catalog-employee-filter]");
+      if (!btn) return;
+      catalogEmployeeRoleFilter = btn.dataset.catalogEmployeeFilter || "all";
+      renderCatalogEmployeeList();
+    });
+    elements.catalogEmployeeSearch?.addEventListener("input", (event) => {
+      catalogEmployeeSearchQuery = String(event.target?.value || "");
+      renderCatalogEmployeeList();
+    });
+    elements.catalogEmployeeList?.addEventListener("click", (event) => {
+      const sortBtn = event.target.closest("[data-catalog-employee-sort='employeeCode']");
+      if (!sortBtn) return;
+      catalogEmployeeCodeSortDir = catalogEmployeeCodeSortDir === "desc" ? "asc" : "desc";
+      renderCatalogEmployeeList();
+    });
+    elements.catalogAreaSearch?.addEventListener("input", (event) => {
+      catalogAreaSearchQuery = String(event.target?.value || "");
+      renderAreaList();
+    });
     elements.departmentHeadEmailForm?.addEventListener("submit", handleDepartmentHeadEmailSubmit);
     elements.departmentHeadEmailName?.addEventListener("change", () => fillDepartmentHeadEmailForm(elements.departmentHeadEmailName.value));
     elements.safetyDepartmentGroupsForm?.addEventListener("submit", handleSafetyDepartmentGroupsSubmit);
@@ -23405,6 +25644,22 @@
     elements.accountManager?.addEventListener("change", () => syncAccountAssignedZones());
     elements.accountPersonSearch?.addEventListener("input", selectAccountPersonFromSearch);
     elements.accountDisplayName?.addEventListener("change", syncAccountPersonSearchFromSelection);
+    elements.accountRoleFilters?.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-account-role-filter]");
+      if (!btn) return;
+      accountRoleFilter = btn.dataset.accountRoleFilter || "all";
+      renderAccountListTable();
+    });
+    elements.accountListSearch?.addEventListener("input", (event) => {
+      accountSearchQuery = String(event.target?.value || "");
+      renderAccountListTable();
+    });
+    elements.accountList?.addEventListener("click", (event) => {
+      const sortBtn = event.target.closest("[data-account-sort='employeeCode']");
+      if (!sortBtn) return;
+      accountCodeSortDir = accountCodeSortDir === "desc" ? "asc" : "desc";
+      renderAccountListTable();
+    });
     elements.accountForm.addEventListener("submit", handleAccountSubmit);
     elements.viewerAccountForm?.addEventListener("submit", handleViewerAccountSubmit);
     elements.departmentHeadAccountSource?.addEventListener("change", populateDepartmentHeadAccountSelect);
@@ -23586,16 +25841,44 @@
     document.addEventListener("input", (event) => {
       const auditFilter = event.target?.closest?.("[data-audit-filter='search']");
       if (auditFilter) {
-        const start = auditFilter.selectionStart;
-        const end = auditFilter.selectionEnd;
         auditLogFilters.search = auditFilter.value;
         auditLogPagination.page = 1;
         expandedAuditEntryId = "";
         persistAuditLogFilters();
-        renderActiveTab();
-        const nextSearch = document.querySelector("#tab-audit-log [data-audit-filter='search']");
-        nextSearch?.focus();
-        if (typeof start === "number") nextSearch?.setSelectionRange?.(start, end);
+        if (auditSearchDebounceTimer) clearTimeout(auditSearchDebounceTimer);
+        auditSearchDebounceTimer = setTimeout(() => {
+          auditSearchDebounceTimer = null;
+          updateAuditLogResultsOnly();
+        }, 90);
+        return;
+      }
+      const auditDateDisplay = event.target?.closest?.("[data-audit-date-display]");
+      if (auditDateDisplay) {
+        const fieldName = auditDateDisplay.dataset.auditDateDisplay;
+        const raw = String(auditDateDisplay.value || "").trim();
+        const calendarEl = auditDateDisplay.parentElement?.querySelector?.(`[data-audit-date-calendar="${fieldName}"]`);
+        if (!raw) {
+          if (auditLogFilters[fieldName]) {
+            auditLogFilters[fieldName] = "";
+            if (calendarEl) calendarEl.value = "";
+            auditLogPagination.page = 1;
+            expandedAuditEntryId = "";
+            persistAuditLogFilters();
+            updateAuditLogResultsOnly();
+          }
+          return;
+        }
+        const parsedIso = parseDisplayDateToIso(raw);
+        if (parsedIso) {
+          if (calendarEl) calendarEl.value = parsedIso;
+          if (auditLogFilters[fieldName] !== parsedIso) {
+            auditLogFilters[fieldName] = parsedIso;
+            auditLogPagination.page = 1;
+            expandedAuditEntryId = "";
+            persistAuditLogFilters();
+            updateAuditLogResultsOnly();
+          }
+        }
         return;
       }
       const assessorScoreSelect = event.target?.closest?.("[data-assessor-score-select]");
@@ -23760,19 +26043,64 @@
     });
 
     document.addEventListener("change", (event) => {
+      const auditDateCalendar = event.target?.closest?.("[data-audit-date-calendar]");
+      if (auditDateCalendar) {
+        const fieldName = auditDateCalendar.dataset.auditDateCalendar;
+        const isoValue = String(auditDateCalendar.value || "").trim();
+        const displayEl = auditDateCalendar.parentElement?.querySelector?.(`[data-audit-date-display="${fieldName}"]`);
+        if (displayEl) displayEl.value = isoValue ? formatDateDisplay(isoValue) : "";
+        auditLogFilters[fieldName] = isoValue;
+        auditLogPagination.page = 1;
+        expandedAuditEntryId = "";
+        persistAuditLogFilters();
+        updateAuditLogResultsOnly();
+        return;
+      }
+      const auditDateDisplay = event.target?.closest?.("[data-audit-date-display]");
+      if (auditDateDisplay) {
+        const fieldName = auditDateDisplay.dataset.auditDateDisplay;
+        const raw = String(auditDateDisplay.value || "").trim();
+        const calendarEl = auditDateDisplay.parentElement?.querySelector?.(`[data-audit-date-calendar="${fieldName}"]`);
+        if (!raw) {
+          auditLogFilters[fieldName] = "";
+          if (calendarEl) calendarEl.value = "";
+          auditLogPagination.page = 1;
+          expandedAuditEntryId = "";
+          persistAuditLogFilters();
+          updateAuditLogResultsOnly();
+          return;
+        }
+        const parsedIso = parseDisplayDateToIso(raw);
+        if (!parsedIso) {
+          showToast("Vui lòng nhập ngày hợp lệ theo định dạng dd/mm/yyyy.", true);
+          auditDateDisplay.value = auditLogFilters[fieldName] ? formatDateDisplay(auditLogFilters[fieldName]) : "";
+          return;
+        }
+        auditLogFilters[fieldName] = parsedIso;
+        if (calendarEl) calendarEl.value = parsedIso;
+        auditLogPagination.page = 1;
+        expandedAuditEntryId = "";
+        persistAuditLogFilters();
+        updateAuditLogResultsOnly();
+        return;
+      }
       const auditFilter = event.target?.closest?.("[data-audit-filter]");
       if (auditFilter) {
         if (auditFilter.dataset.auditFilter !== "search") {
           const filterName = auditFilter.dataset.auditFilter;
           auditLogFilters[filterName] = auditFilter.value || "";
+          auditLogPagination.page = 1;
+          expandedAuditEntryId = "";
           if (filterName === "scope") {
             activeHistoryScope = normalizeAuditLogScope(auditFilter.value);
             expandedHistoryScope = activeHistoryScope;
+            auditLogFilters.zone = "";
+            persistAuditLogFilters();
+            renderAuditLogTab();
+          } else {
+            persistAuditLogFilters();
+            updateAuditLogResultsOnly();
           }
-          auditLogPagination.page = 1;
-          expandedAuditEntryId = "";
-          persistAuditLogFilters();
-          renderActiveTab();
         }
         return;
       }
