@@ -35,7 +35,7 @@ Lenh nay doc `DATA_FILE`, chi nhap vao database trong neu database ung dung dang
 ## Cau truc PostgreSQL
 
 Schema duoc tao tu `src/server/repositories/schema.sql`. Du lieu nghiep vu duoc chia vao cac bang rieng:
-
+fádsad
 | Bang | Du lieu quan ly |
 | --- | --- |
 | `periods` | Ky cham diem va cau hinh ky |
